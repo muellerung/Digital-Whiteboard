@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createApplication } from "../dist/server.js";
 import { MAX_ELEMENTS, MAX_IMPORT_BYTES, orderedElements, parseElement, parseImport } from "../dist/model.js";
 import { resolveArrow, strokeHit } from "../dist/geometry.js";
+import { createDemoAccounts, parseDemoAccounts } from "../dist/accounts.js";
 
 const password = "Test-only-password-4711!";
 const fixture = (id = "note-1") => ({
@@ -77,6 +78,80 @@ test("first setup, sessions, role boundaries and logout", async (t) => {
   assert.equal((await app.request("/api/me", "GET", undefined, login.cookie)).status, 401);
   const bytes = await readFile(join(app.dataDir, "uniboard.sqlite-wal"));
   assert.equal(bytes.includes(Buffer.from(password)), false);
+});
+
+test("twenty fixed demo logins and two roles recover after a fresh database", async (t) => {
+  const names = Array.from({ length: 20 }, (_, index) => `person.${String(index + 1).padStart(2, "0")}`);
+  const accounts = createDemoAccounts(names, names.slice(0, 2));
+  const app = await start(t, {
+    demoAccountsJson: JSON.stringify({ version: 1, accounts }), allowInsecureDemoAccounts: true
+  });
+  assert.equal((await app.request("/api/status")).body.setupRequired, false);
+  assert.equal((await app.request("/api/status")).body.demoAccountsEnabled, true);
+  let adminCookie;
+  for (const [index, username] of names.entries()) {
+    const login = await app.request("/api/login", "POST", { username, password: username });
+    assert.equal(login.status, 200);
+    assert.equal(login.body.user.admin, index < 2);
+    if (index === 0) adminCookie = login.cookie;
+    if (index === 2) {
+      assert.equal((await app.request("/api/users", "POST", { username: "not.allowed", password }, login.cookie)).status, 403);
+    }
+  }
+  assert.equal((await app.request("/api/users", "POST", { username: "extra.user", password }, adminCookie)).status, 201);
+  assert.equal((await app.request("/api/users", "POST", { username: "short.user", password: "short.user" }, adminCookie)).status, 400);
+  await app.restart();
+  assert.equal((await app.request("/api/me", "GET", undefined, adminCookie)).status, 200);
+  await app.restart(async (dataDir) => { await rm(join(dataDir, "uniboard.sqlite")); });
+  assert.equal((await app.request("/api/status")).body.setupRequired, false);
+  for (const [index, username] of names.entries()) {
+    const login = await app.request("/api/login", "POST", { username, password: username });
+    assert.equal(login.status, 200);
+    assert.equal(login.body.user.admin, index < 2);
+  }
+});
+
+test("changed demo configuration preserves IDs, resets listed roles and invalidates their sessions", async (t) => {
+  const names = ["first.admin", "other.admin", "test.member"];
+  const options = { demoAccountsJson: JSON.stringify({
+    version: 1, accounts: createDemoAccounts(names, names.slice(0, 2))
+  }), allowInsecureDemoAccounts: true };
+  const app = await start(t, options);
+  const login = await app.request("/api/login", "POST", { username: names[0], password: names[0] });
+  options.demoAccountsJson = JSON.stringify({ version: 1, accounts: createDemoAccounts(names, names.slice(1)) });
+  await app.restart();
+  assert.equal((await app.request("/api/me", "GET", undefined, login.cookie)).status, 401);
+  const again = await app.request("/api/login", "POST", { username: names[0], password: names[0] });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.user.id, login.body.user.id);
+  assert.equal(again.body.user.admin, false);
+  const member = await app.request("/api/login", "POST", { username: names[2], password: names[2] });
+  assert.equal(member.body.user.admin, true);
+  assert.equal((await app.request("/api/login", "POST", { username: "unknown.name", password: "short" })).status, 400);
+  assert.equal((await app.request("/accounts.js")).status, 404);
+});
+
+test("demo lists require explicit opt-in, valid hashes, unique names and exactly two administrators", async () => {
+  const accounts = createDemoAccounts(["First.Admin", "other.admin", "test.member"], ["first.admin", "other.admin"]);
+  const json = JSON.stringify({ version: 1, accounts });
+  assert.deepEqual(parseDemoAccounts(json), accounts);
+  assert.equal(accounts[0].username, "first.admin");
+  assert.notEqual(accounts[0].salt, accounts[1].salt);
+  await assert.rejects(createApplication({ demoAccountsJson: json }), /ausdrueckliche Freigabe/);
+  await assert.rejects(createApplication({ allowInsecureDemoAccounts: true }), /ausdrueckliche Freigabe/);
+  for (const invalid of ["not-json", "", JSON.stringify({ version: 2, accounts }),
+    ...[
+      accounts.slice(0, 1),
+      [...accounts, accounts[0]],
+      accounts.map((account) => ({ ...account, admin: false })),
+      accounts.map((account) => ({ ...account, admin: true })),
+      accounts.map((account, index) => index ? account : { ...account, password: account.username }),
+      accounts.map((account, index) => index ? account : { ...account, passwordHash: "invalid" }),
+      accounts.map((account, index) => index ? account : { ...account, salt: "" })
+    ].map((value) => JSON.stringify({ version: 1, accounts: value }))]) {
+    await assert.rejects(createApplication({ demoAccountsJson: invalid, allowInsecureDemoAccounts: true }));
+  }
+  assert.throws(() => createDemoAccounts(["same.name", "Same.Name"], ["same.name", "Same.Name"]));
 });
 
 test("HTTPS proxy origin supports setup, login and secure logout cookies", async (t) => {

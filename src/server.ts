@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { MAX_ELEMENTS, MAX_IMPORT_BYTES, isRecord, parseComment, parseElement, parseImport, validId, validateBindings } from "./model.js";
 import type { BoardComment, BoardElement, ElementChange, ElementUpdate, Presence, TimerState, User } from "./model.js";
 import { resolveArrow } from "./geometry.js";
+import { normalizeUsername, parseDemoAccounts } from "./accounts.js";
 
 const derive = promisify(scrypt);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -29,9 +30,16 @@ interface Options {
   setupToken?: string;
   tls?: { key: Buffer; cert: Buffer };
   publicOrigin?: string;
+  demoAccountsJson?: string;
+  allowInsecureDemoAccounts?: boolean;
 }
 
 export async function createApplication(options: Options = {}) {
+  if (Boolean(options.allowInsecureDemoAccounts) !== (options.demoAccountsJson !== undefined)) {
+    throw new Error("Demo-Konten erfordern DEMO_ACCOUNTS_JSON und die ausdrueckliche Freigabe ALLOW_INSECURE_DEMO_ACCOUNTS=true.");
+  }
+  const demoAccounts = options.demoAccountsJson === undefined ? [] : parseDemoAccounts(options.demoAccountsJson);
+  const demoUsernames = new Set(demoAccounts.map((account) => account.username));
   const publicOrigin = options.publicOrigin;
   if (publicOrigin !== undefined) {
     const url = new URL(publicOrigin);
@@ -78,6 +86,24 @@ export async function createApplication(options: Options = {}) {
     UPDATE meta SET value = '2' WHERE key = 'schema';
     COMMIT;
   `);
+  if (demoAccounts.length) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const account of demoAccounts) {
+        const existing = db.prepare("SELECT * FROM users WHERE username = ?").get(account.username) as UserRow | undefined;
+        if (existing && (existing.salt !== account.salt || existing.password !== account.passwordHash ||
+            existing.admin !== Number(account.admin))) {
+          db.prepare("DELETE FROM sessions WHERE user_id = ?").run(existing.id);
+        }
+        db.prepare(`INSERT INTO users VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(username) DO UPDATE SET salt = excluded.salt, password = excluded.password, admin = excluded.admin`)
+          .run(randomUUID(), account.username, account.salt, account.passwordHash, Number(account.admin));
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK"); db.close(); throw error;
+    }
+  }
   const setupToken = options.setupToken ?? randomBytes(24).toString("base64url");
   const dummySalt = randomBytes(16).toString("hex");
   const dummyPassword = (await derive("not-a-real-password", dummySalt, 64)) as Buffer;
@@ -128,13 +154,11 @@ export async function createApplication(options: Options = {}) {
     }
     attempts.set(key, { count: (entry?.count ?? 0) + 1, until: entry?.until ?? now + windowMs });
   };
-  const credentials = (input: Record<string, unknown>) => {
-    const username = typeof input.username === "string" ? input.username.trim().toLowerCase() : "";
-    if (!/^[a-z0-9._-]{3,40}$/.test(username)) {
-      throw new HttpError(400, "Benutzername: 3-40 Zeichen, nur a-z, 0-9, Punkt, _ oder -.");
-    }
-    if (typeof input.password !== "string" || input.password.length < 12 || input.password.length > 200) {
-      throw new HttpError(400, "Passwort muss 12-200 Zeichen enthalten.");
+  const credentials = (input: Record<string, unknown>, demoLogin = false) => {
+    const username = parse(() => normalizeUsername(input.username));
+    const minimum = demoLogin ? 3 : 12;
+    if (typeof input.password !== "string" || input.password.length < minimum || input.password.length > 200) {
+      throw new HttpError(400, `Passwort muss ${minimum}-200 Zeichen enthalten.`);
     }
     return { username, password: input.password };
   };
@@ -291,7 +315,7 @@ export async function createApplication(options: Options = {}) {
         if (req.headers["sec-fetch-site"] === "cross-site") throw new HttpError(403, "Seitenuebergreifende Anfrage abgelehnt.");
       }
       if (path === "/api/status" && method === "GET") {
-        json(res, 200, { setupRequired: needsSetup(), version: "2.0.0" }); return;
+        json(res, 200, { setupRequired: needsSetup(), version: "2.0.0", demoAccountsEnabled: demoAccounts.length > 0 }); return;
       }
       if (path === "/api/setup" && method === "POST") {
         limited(req.socket.remoteAddress ?? "unknown");
@@ -306,7 +330,8 @@ export async function createApplication(options: Options = {}) {
       if (path === "/api/login" && method === "POST") {
         limited(req.socket.remoteAddress ?? "unknown");
         const input = await body(req);
-        const { username, password } = credentials(input);
+        const name = parse(() => normalizeUsername(input.username));
+        const { username, password } = credentials(input, demoUsernames.has(name));
         const row = db.prepare("SELECT * FROM users WHERE username = ?").get(username) as UserRow | undefined;
         const derived = (await derive(password, row?.salt ?? dummySalt, 64)) as Buffer;
         const expected = row ? Buffer.from(row.password, "hex") : dummyPassword;
@@ -548,13 +573,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     ? { key: readFileSync(process.env.TLS_KEY), cert: readFileSync(process.env.TLS_CERT) } : undefined;
   const publicOrigin = process.env.PUBLIC_ORIGIN ?? process.env.RENDER_EXTERNAL_URL;
   if (process.env.RENDER === "true" && !publicOrigin) throw new Error("Render benoetigt PUBLIC_ORIGIN oder RENDER_EXTERNAL_URL fuer HTTPS.");
+  if (process.env.ALLOW_INSECURE_DEMO_ACCOUNTS !== undefined &&
+      !["true", "false"].includes(process.env.ALLOW_INSECURE_DEMO_ACCOUNTS)) {
+    throw new Error("ALLOW_INSECURE_DEMO_ACCOUNTS muss true oder false sein.");
+  }
   const app = await createApplication({
     ...(tls ? { tls } : {}),
-    ...(publicOrigin !== undefined ? { publicOrigin } : {})
+    ...(publicOrigin !== undefined ? { publicOrigin } : {}),
+    ...(process.env.DEMO_ACCOUNTS_JSON !== undefined ? { demoAccountsJson: process.env.DEMO_ACCOUNTS_JSON } : {}),
+    allowInsecureDemoAccounts: process.env.ALLOW_INSECURE_DEMO_ACCOUNTS === "true"
   });
   app.server.on("error", (error) => { console.error("Server konnte nicht starten:", error); process.exitCode = 1; });
   app.server.listen(port, host, () => {
     console.log(`UniBoard: ${tls ? "https" : "http"}://${host}:${port}`);
+    if (process.env.ALLOW_INSECURE_DEMO_ACCOUNTS === "true") {
+      console.warn("UNSICHERER DEMO-MODUS: Benutzername = Passwort. Nur fuer Tests ohne sensible Inhalte verwenden, auch Administratorkonten sind leicht erratbar.");
+    }
     if (app.needsSetup()) console.log(`Einrichtungsschluessel (nur fuer das erste Administratorkonto): ${app.setupToken}`);
     if (!tls && !publicOrigin && host !== "127.0.0.1" && host !== "::1") console.warn("WARNUNG: HTTP ist unverschluesselt. Nur in einem vertrauenswuerdigen, isolierten LAN verwenden; fuer Passwoerter im Netz HTTPS konfigurieren.");
     if (process.env.RENDER === "true") console.warn("DEMO: Ohne persistente Disk gehen Konten und Boards bei Neustarts, Deployments oder Ruhemodus verloren. Wichtige Boards als JSON exportieren.");

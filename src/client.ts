@@ -49,7 +49,7 @@ class ApiError extends Error {
   readonly status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
-let user: User | null = null, setup = false, currentBoard: Board | null = null;
+let user: User | null = null, setup = false, demoAccountsEnabled = false, currentBoard: Board | null = null;
 let boards: Board[] = [], elements = new Map<string, BoardElement>(), revisions = new Map<string, number>();
 let comments = new Map<string, BoardComment>(), presences = new Map<string, Presence>();
 let selected = new Set<string>(), tool: Tool = "select", fillColor = COLORS[0]!;
@@ -1467,11 +1467,14 @@ el("auth-form").addEventListener("submit", (event) => {
 function configureAuth() {
   el("setup-field").hidden = !setup; el<HTMLInputElement>("setup-token").required = setup;
   el("auth-title").textContent = setup ? "Euren Raum einrichten" : "Anmelden";
-  el("auth-description").textContent = setup ? "Lege das erste Administratorkonto mit dem Schlüssel aus der Serverkonsole an." : "Melde dich mit deinem persönlichen Konto an.";
+  el("auth-description").textContent = setup ? "Lege das erste Administratorkonto mit dem Schlüssel aus der Serverkonsole an." :
+    demoAccountsEnabled ? "Unsicherer Testbetrieb mit vorbereiteten Demokonten. Keine vertraulichen Inhalte verwenden." : "Melde dich mit deinem persönlichen Konto an.";
   el("auth-submit").textContent = setup ? "Administratorkonto erstellen →" : "Anmelden →";
   el<HTMLInputElement>("password").autocomplete = setup ? "new-password" : "current-password";
+  el<HTMLInputElement>("password").minLength = !setup && demoAccountsEnabled ? 3 : 12;
 }
 run(async () => {
-  const status = await api<{ setupRequired: boolean }>("/status"); setup = status.setupRequired; configureAuth();
+  const status = await api<{ setupRequired: boolean; demoAccountsEnabled: boolean }>("/status");
+  setup = status.setupRequired; demoAccountsEnabled = status.demoAccountsEnabled; configureAuth();
   if (!setup) { try { const result = await api<{ user: User }>("/me"); await sessionStart(result.user); } catch (error) { if (!(error instanceof ApiError && error.status === 401)) throw error; } }
 });

@@ -97,7 +97,8 @@ In das private Repository `muellerung/Digital-Whiteboard` gehoert der
 - Ordner `src`, `public` und `tests`
 - `package.json`, `package-lock.json`, `tsconfig.json`
 - `render.yaml`, `.gitignore` und `README.md`
-- Optional die Windows-Starter und `Entwickeln.ps1` fuer lokale Nutzung
+- Optional die Windows-Starter, den Ordner `scripts` und `Entwickeln.ps1`
+  fuer lokale Nutzung
 
 `package.json` und `render.yaml` muessen direkt im Repository-Hauptverzeichnis
 liegen. Im GitHub-Upload die benoetigten Ordner und Dateien auswaehlen und
@@ -136,6 +137,66 @@ Anmeldeseite ist oeffentlich erreichbar. Boardinhalte erfordern eine Anmeldung;
 alle angelegten Konten koennen alle Boards sehen und bearbeiten.
 Das Anmeldelimit kann hinter dem Render-Proxy mehrere Personen gemeinsam
 betreffen. Bei HTTP 429 die angezeigte Wartezeit abwarten.
+
+### Feste Testkonten trotz kostenloser Render-Instanz
+
+Optional lassen sich etwa 20 Testkonten bei jedem Start automatisch
+wiederherstellen. **Absichtlich unsicher: Passwort = kleingeschriebener
+Benutzername, auch bei den genau zwei Administratoren der Liste.**
+Wer einen Namen kennt oder erraet, kann sich damit anmelden. Keine echten
+Passwoerter wiederverwenden und keine vertraulichen Inhalte speichern.
+Die Liste nur mit Namen erstellen, deren externe Speicherung erlaubt ist.
+
+1. Zuerst die aktuelle Anwendung aus dem Upload-Ordner `Render` zu GitHub
+   hochladen und das Deployment abwarten. Die alte Version unterstuetzt diese
+   Konfiguration noch nicht.
+2. Lokal im **UniBoard-Hauptordner**, nicht im Upload-Unterordner `Render`,
+   `Testkonten-Erstellen.cmd` doppelklicken. Die mitgelieferte Node-Version
+   und ein aktueller Build sind erforderlich; falls noetig vorher
+   `.\Entwickeln.ps1` ausfuehren.
+3. Die 20 Anmeldenamen als `vorname.nachname` eingeben, Umlaute als
+   `ae/oe/ue`, Eszett als `ss`. Alle Namen werden kleingeschrieben.
+   Anschliessend die Nummern der beiden Administratoren auswaehlen.
+   Fuer eine andere Kontenzahl in PowerShell beispielsweise
+   `.\Testkonten-Erstellen.ps1 -Anzahl 15` aufrufen.
+   Die Erstellungshilfe verwendet `scripts/create-demo-accounts.mjs`;
+   diesen Ordner zusammen mit dem Starter aufbewahren. Sie funktioniert
+   auch mit Windows PowerShell 5.1, die der Doppelklick-Starter verwendet.
+4. Die erzeugte JSON-Liste mit zufaelligen Salts und scrypt-Hashes wird
+   **in die Zwischenablage kopiert**, nicht als Datei gespeichert.
+   In Render den Web Service oeffnen, unter **Environment > Edit**
+   diese beiden Variablen hinterlegen:
+
+   | Key | Value |
+   |---|---|
+   | `DEMO_ACCOUNTS_JSON` | Den gesamten Inhalt der Zwischenablage einfuegen |
+   | `ALLOW_INSECURE_DEMO_ACCOUNTS` | `true` |
+
+5. **Save, rebuild, and deploy** waehlen. Danach die Website neu laden.
+   Ein Einrichtungsschluessel ist nicht mehr erforderlich.
+   Anmeldename und Passwort entsprechen jeweils exakt dem kleingeschriebenen
+   Namen, beispielsweise beide `anna.beispiel`.
+
+Die Liste bleibt als Render-Umgebungsvariable erhalten und legt verlorene
+Konten automatisch neu an. **Boards werden dadurch nicht gesichert.**
+Bei bereits vorhandenen Konten aus der Liste werden Passwort und Admin-Rolle
+bei jedem Start auf den konfigurierten Stand gesetzt; die interne Konto-ID
+bleibt erhalten. Bei Aenderungen werden ihre bisherigen Sitzungen abgemeldet.
+Andere Konten, auch eventuell vorhandene weitere Administratoren, bleiben
+unveraendert. Das Entfernen eines Namens aus der Liste loescht sein Konto
+nicht aus einer noch vorhandenen Datenbank.
+
+Ohne ausdrueckliche Freigabe wird keine Hash-Liste akzeptiert. Eine ungueltige
+Liste bricht den Start ab, bevor Konten geaendert werden. Die Ausnahme fuer
+kurze Passwoerter gilt nur bei der Anmeldung der aufgelisteten Konten;
+manuell neu angelegte Konten benoetigen weiterhin 12-200 Zeichen.
+Die Anmeldeseite und die Serverlogs kennzeichnen den unsicheren Testbetrieb.
+Hash-Liste und Namen nicht in GitHub, `render.yaml`, Chat oder Board ablegen;
+die Hashes schuetzen hier nicht vor dem Erraten des bekannten Passwortschemas.
+
+Zum Beenden des unsicheren Betriebs muessen auch die schwachen Konten in der
+Datenbank ersetzt oder entfernt werden; nur das Entfernen der beiden
+Umgebungsvariablen aendert deren gespeicherte Passwoerter nicht.
 
 ### HTTPS und Betrieb
 
