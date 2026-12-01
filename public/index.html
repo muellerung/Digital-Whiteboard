@@ -115,6 +115,7 @@
         </defs>
         <rect id="background" fill="url(#grid)"></rect>
         <g id="elements"></g>
+        <path id="ink-preview" fill="none" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"></path>
         <g id="selection"></g>
         <g id="presence-layer" pointer-events="none"></g>
       </svg>
@@ -173,6 +174,10 @@
         </section>
       </aside>
       <div id="saving" class="saving" role="status">Änderungen werden lokal gespeichert</div>
+      <div id="ink-recovery" class="ink-recovery" hidden>
+        <button id="ink-retry">Speichern erneut versuchen</button>
+        <button id="ink-backup">Ungespeicherte Striche sichern</button>
+      </div>
     </main>
   </div>
 
@@ -208,7 +213,7 @@
       <dt>Rechte / mittlere Maustaste</dt><dd>Gedrückt halten und ziehen: Ansicht in jedem Werkzeug verschieben</dd>
       <dt>Mausrad / Trackpad</dt><dd>Zoomen am Mauszeiger</dd>
       <dt>Zwei Finger</dt><dd>In jedem Werkzeug verschieben und durch Zusammen-/Auseinanderziehen zoomen</dd>
-      <dt>Stift und Handballen</dt><dd>Während Stifteingabe werden Touchkontakte unterdrückt. Nach erkanntem Stift bewegt ein Finger die Ansicht statt zu zeichnen; zwei Finger zoomen weiterhin.</dd>
+      <dt>Stift und Handballen</dt><dd>Während Stifteingabe werden Touchkontakte unterdrückt. Nach erkanntem Stift werden einzelne Finger ignoriert; zwei neu aufgesetzte Finger bewegen und zoomen sofort nach Abheben des Stifts.</dd>
       <dt>Präsentieren</dt><dd>Rahmen in Erstellreihenfolge zeigen. Pfeiltasten oder Schaltflächen blättern; Beenden/Esc stellt die Arbeitsansicht wieder her. Vollbild ist optional.</dd>
       <dt>Doppelklick</dt><dd>Notiz-/Objekttext direkt bearbeiten; Verlassen speichert, Esc verwirft, Strg+Enter speichert</dd>
       <dt>Entf / Rücktaste</dt><dd>Ausgewähltes Objekt löschen</dd>
@@ -216,7 +221,7 @@
     </dl>
     <p>Die Werkzeugleiste lässt sich am Griff verschieben (auch mit Pfeiltasten). Doppelklick auf den Griff setzt sie zurück. „Projekte“ und „Eigenschaften“ blenden Seitenleisten aus und ein. Die Board-Suche springt zu Treffern; Vorlagen fügen bearbeitbare Haftnotizen und Rahmen ein.</p>
     <p>Gesperrte Objekte bleiben auswählbar und kommentierbar, sind aber erst nach dem Entsperren veränderbar. Jede Person kann entsperren; dies ist keine Zugriffsbeschränkung. Angedockte Pfeile folgen ihren Zielen weiterhin. Rahmen bleiben auch bei Ebenenänderungen hinter anderen Objekten.</p>
-    <p>Änderungen werden bei bestehender Verbindung sofort auf dem Server gespeichert. Bei gleichzeitigen Änderungen am selben Objekt wird ein Konflikt gemeldet, statt Änderungen still zu überschreiben.</p>
+    <p>Striche erscheinen sofort und werden im Hintergrund gespeichert, ohne das Weiterschreiben zu blockieren. Erst „Auf eurem Server gespeichert“ bestätigt die Speicherung. Bei Fehlern erneut versuchen oder „Ungespeicherte Striche sichern“ nutzen. Der Puffer liegt nur im Arbeitsspeicher dieses Tabs und geht beim Schließen oder Absturz verloren. Bei gleichzeitigen Änderungen am selben Objekt wird ein Konflikt gemeldet, statt Änderungen still zu überschreiben.</p>
     <p>Pfeile docken beim Aufziehen an Formen, Bilder und Rahmen an. Rahmen nehmen beim Verschieben die vollständig enthaltenen Objekte mit. Der Radierer entfernt ganze Freihandstriche; Rückgängig stellt sie wieder her.</p>
     <p>Rückgängig betrifft eigene Objektänderungen in diesem Tab (bis zu 100 Schritte / 16 MiB); Verlauf wird bei Boardwechsel oder Neuladen geleert. Fremde Änderungen werden nicht still überschrieben. Kommentare und Timer sind nicht Teil des Objektverlaufs. Import erzeugt ein neues Board. JSON enthält auch eingebettete Bilder und Kommentare, aber keine Konten.</p>
     <div class="dialog-actions"><button data-close="help-dialog" class="primary">Alles klar</button></div>

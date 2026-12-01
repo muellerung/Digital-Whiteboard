@@ -12,23 +12,21 @@ export class BoardInput {
   readonly touches = new Map<number, Point>();
   private readonly ignored = new Set<number>();
   private penId: number | null = null;
-  private lastPenAt = -Infinity;
   penUsed = false;
   navigating = false;
 
-  begin(contact: Contact, now: number): boolean {
+  begin(contact: Contact): boolean {
     if (contact.type === "pen") {
       if (this.penId !== null) return false;
       this.penId = contact.id;
       this.penUsed = true;
-      this.lastPenAt = now;
       for (const id of this.touches.keys()) this.ignored.add(id);
       this.touches.clear();
       this.navigating = false;
       return true;
     }
     if (contact.type !== "touch") return this.penId === null && !this.touches.size && !this.ignored.size;
-    if (this.penId !== null || now - this.lastPenAt < 400 || this.isPalm(contact)) {
+    if (this.penId !== null) {
       this.ignored.add(contact.id);
       return false;
     }
@@ -37,33 +35,23 @@ export class BoardInput {
     return true;
   }
 
-  move(contact: Contact, now: number): boolean {
+  move(contact: Contact): boolean {
     if (contact.type === "pen") {
       if (this.penId === null) {
         this.penUsed = true;
-        this.lastPenAt = now;
-        for (const id of this.touches.keys()) this.ignored.add(id);
-        this.touches.clear();
-        this.navigating = false;
         return false;
       }
       if (this.penId !== contact.id) return false;
-      this.lastPenAt = now;
       return true;
     }
     if (contact.type !== "touch") return this.penId === null && !this.touches.size && !this.ignored.size;
     if (this.ignored.has(contact.id) || !this.touches.has(contact.id)) return false;
-    if (this.isPalm(contact)) {
-      this.touches.delete(contact.id);
-      this.ignored.add(contact.id);
-      return false;
-    }
     this.touches.set(contact.id, { x: contact.x, y: contact.y });
     return true;
   }
 
-  end(id: number, now: number) {
-    if (id === this.penId) { this.penId = null; this.lastPenAt = now; }
+  end(id: number) {
+    if (id === this.penId) this.penId = null;
     this.touches.delete(id);
     this.ignored.delete(id);
     if (!this.touches.size && !this.ignored.size) this.navigating = false;
@@ -76,9 +64,6 @@ export class BoardInput {
     this.navigating = false;
   }
 
-  private isPalm(contact: Contact) {
-    return Math.max(contact.width, contact.height) >= 40;
-  }
 }
 
 export function transformView(start: View, first: Point, second: Point, nextFirst: Point, nextSecond: Point): View {

@@ -1,4 +1,4 @@
-import { COLORS, MAX_IMAGE_BYTES, MAX_IMPORT_BYTES, MAX_POINTS, isRecord, orderedElements, parseElement, parseImport } from "./model.js";
+import { COLORS, MAX_ELEMENTS, MAX_IMAGE_BYTES, MAX_IMPORT_BYTES, MAX_POINTS, isRecord, orderedElements, parseElement, parseImport } from "./model.js";
 import type { Board, BoardComment, BoardElement, ElementChange, ElementUpdate, Kind, Point, Presence, TimerState, User } from "./model.js";
 import { bounds, contains, distance, nearestBinding, resolveArrow, strokeHit, unionBounds } from "./geometry.js";
 import { BoardInput, transformView } from "./input.js";
@@ -69,6 +69,8 @@ let timer: TimerState = { endsAt: null, remainingMs: 300_000, version: 0 }, serv
 let lastPresencePoint: Point | null = null, lastPresenceSent = 0, presencePending = false, presenceErrorShown = false;
 const clientId = makeId(), view = { x: -420, y: -280, zoom: 1 };
 const input = new BoardInput();
+const pendingInk = new Map<string, BoardElement>();
+let inkFlushing = false, inkFailure: Error | null = null, inkFramePending = false;
 let navigation: { ids: number[]; points: Point[]; view: View } | null = null;
 let presentation: { view: View; selection: Set<string>; frameId: string | null } | null = null;
 const historyLimit = 16 * 1024 * 1024;
@@ -95,10 +97,10 @@ async function api<T>(path: string, method = "GET", data?: unknown): Promise<T> 
   if (data !== undefined) { headers["Content-Type"] = "application/json"; options.body = JSON.stringify(data); }
   let response: Response;
   try { response = await fetch(`/api${path}`, options); }
-  catch { throw new Error("Server nicht erreichbar. Die Änderung wurde nicht gespeichert. Bitte Verbindung prüfen."); }
+  catch { throw new Error("Server nicht erreichbar. Die Speicherung wurde nicht bestätigt. Bitte Verbindung prüfen."); }
   const result: unknown = await response.json();
   if (!response.ok) {
-    if (response.status === 401 && user) signedOut();
+    if (response.status === 401 && user && !pendingInk.size) signedOut();
     throw new ApiError(response.status, isRecord(result) && typeof result.error === "string" ? result.error : `Serverfehler ${response.status}`);
   }
   return result as T;
@@ -207,7 +209,7 @@ function discardDraft() {
 }
 async function openBoard(board: Board) {
   if (inlineEdit) await finishInlineEdit();
-  if (busy || gesture) throw new Error("Bitte zuerst die laufende Änderung abschließen.");
+  if (busy || gesture || pendingInk.size) throw new Error("Bitte zuerst die laufende Änderung und alle Striche speichern.");
   if (!discardDraft()) return;
   if (currentBoard) {
     await api(`/boards/${currentBoard.id}/presence`, "POST", { clientId, leave: true });
@@ -316,7 +318,7 @@ function leavePresentation() {
 }
 el("present-button").addEventListener("click", () => run(async () => {
   if (!currentBoard || presentation) return;
-  if (busy || gesture || input.touches.size) throw new Error("Bitte zuerst die laufende Änderung abschließen.");
+  if (busy || gesture || pendingInk.size || input.touches.size) throw new Error("Bitte zuerst die laufende Änderung und alle Striche speichern.");
   if (inlineEdit) await finishInlineEdit();
   if (inspectorDirty || el<HTMLTextAreaElement>("comment-text").value.trim()) {
     throw new Error("Bitte Text- und Kommentarentwürfe vor der Präsentation speichern oder verwerfen.");
@@ -401,12 +403,35 @@ function scheduleRender() {
   if (renderPending) return;
   renderPending = true; requestAnimationFrame(() => { renderPending = false; render(); });
 }
+function renderInkPreview() {
+  const preview = el<SVGPathElement>("ink-preview");
+  const stroke = gesture?.mode === "draw" ? [...gesture.previews.values()][0] : undefined;
+  if (stroke?.kind !== "stroke" || !gesture?.points.length) { preview.removeAttribute("d"); return; }
+  const points = gesture.points;
+  preview.setAttribute("d", points.length === 1 ? `M${points[0]!.x},${points[0]!.y} l.01,0` :
+    points.map((point, index) => `${index ? "L" : "M"}${point.x},${point.y}`).join(" "));
+  preview.setAttribute("stroke", stroke.color);
+  preview.setAttribute("stroke-width", String(stroke.strokeWidth ?? 4));
+}
+function scheduleInkPreview() {
+  if (inkFramePending) return;
+  inkFramePending = true;
+  requestAnimationFrame(() => { inkFramePending = false; renderInkPreview(); });
+}
 function render() {
   updateView();
   const displayed = new Map(elements);
-  for (const [id, preview] of gesture?.previews ?? []) displayed.set(id, preview);
+  for (const [id, stroke] of pendingInk) displayed.set(id, stroke);
+  for (const [id, preview] of gesture?.previews ?? []) {
+    if (gesture?.mode !== "draw" || preview.kind !== "stroke") displayed.set(id, preview);
+  }
   for (const id of gesture?.erased.keys() ?? []) displayed.delete(id);
-  layer.replaceChildren(...ordered(displayed).map((element) => drawElement(element, displayed)));
+  layer.replaceChildren(...ordered(displayed).map((element) => {
+    const node = drawElement(element, displayed);
+    if (pendingInk.has(element.id)) node.setAttribute("pointer-events", "none");
+    return node;
+  }));
+  renderInkPreview();
   selectionLayer.replaceChildren();
   for (const id of selected) {
     const element = displayed.get(id); if (!element) continue;
@@ -426,7 +451,7 @@ function render() {
   }
   renderPresence(); renderFrames(); renderSearch();
   updatePresentation();
-  el("canvas-hint").hidden = !currentBoard || elements.size > 0;
+  el("canvas-hint").hidden = !currentBoard || elements.size > 0 || pendingInk.size > 0;
 }
 function renderPresence() {
   presenceLayer.replaceChildren();
@@ -609,8 +634,8 @@ function updateInspector(force = false) {
   for (const id of ["lock-selection", "bring-front", "send-back"]) el<HTMLButtonElement>(id).disabled = !hasSelection || busy > 0 || hasLocked;
   el<HTMLButtonElement>("unlock-selection").disabled = !hasLocked || busy > 0;
   el<HTMLButtonElement>("paste-selection").disabled = !clipboard.length || !currentBoard || busy > 0;
-  el<HTMLButtonElement>("undo").disabled = !undoStack.length || busy > 0;
-  el<HTMLButtonElement>("redo").disabled = !redoStack.length || busy > 0;
+  el<HTMLButtonElement>("undo").disabled = !undoStack.length || busy > 0 || pendingInk.size > 0;
+  el<HTMLButtonElement>("redo").disabled = !redoStack.length || busy > 0 || pendingInk.size > 0;
   el<HTMLButtonElement>("apply-text").disabled = busy > 0;
   for (const button of document.querySelectorAll<HTMLButtonElement>(".color")) button.disabled = busy > 0 || hasLocked;
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-layout]")) button.disabled = selected.size < 2 || busy > 0 || hasLocked;
@@ -765,40 +790,113 @@ async function mutate(action: () => Promise<void>) {
     el("saving").textContent = "Nicht gespeichert – siehe Fehlermeldung"; el("saving").classList.add("error");
     if (user && currentBoard) { try { await refreshBoard(); } catch (refreshError) { report(refreshError); } }
     throw error;
-  } finally { busy--; render(); updateInspector(); }
+  } finally { busy--; render(); updateInspector(); updateInkStatus(); run(flushInk); }
 }
 function sameContent(a: BoardElement | null, b: BoardElement | null) {
   if (!a || !b) return a === b;
   return JSON.stringify(parseElement({ ...a, version: 0 })) === JSON.stringify(parseElement({ ...b, version: 0 }));
 }
-async function commit(changes: ElementChange[], record = true) {
+function recordHistory(updates: ElementUpdate[]) {
+  const before = new Map<string, BoardElement | null>(), after = new Map<string, BoardElement | null>();
+  for (const update of updates) {
+    if (sameContent(update.previous ?? null, update.element)) continue;
+    before.set(update.id, update.previous ?? null); after.set(update.id, update.element);
+  }
+  if (!before.size) return;
+  const bytes = JSON.stringify([...before]).length * 2 + JSON.stringify([...after]).length * 2;
+  undoStack.push({ before, after, bytes }); redoStack = [];
+  while (undoStack.length > 100 || undoStack.reduce((sum, entry) => sum + entry.bytes, 0) > historyLimit) undoStack.shift();
+  if (!undoStack.length) notify("Diese große Aktion überschreitet das Verlaufslimit von 16 MiB und kann nicht rückgängig gemacht werden.");
+}
+async function commit(changes: ElementChange[], record: boolean | "strokes" = true) {
   if (presentation) throw new Error("Im Präsentationsmodus sind keine Änderungen möglich.");
+  if (pendingInk.size && record !== "strokes") throw new Error("Bitte zuerst die ausstehenden Striche speichern.");
   if (!currentBoard || !changes.length) return;
   const boardId = currentBoard.id;
   await mutate(async () => {
     const result = await api<{ updates: ElementUpdate[] }>(`/boards/${boardId}/changes`, "POST", { changes });
     if (currentBoard?.id !== boardId) return;
     acceptChange({ type: "batch", boardId, updates: result.updates });
-    if (record) {
-      const before = new Map<string, BoardElement | null>(), after = new Map<string, BoardElement | null>();
-      for (const update of result.updates) {
-        if (sameContent(update.previous ?? null, update.element)) continue;
-        before.set(update.id, update.previous ?? null); after.set(update.id, update.element);
-      }
-      if (before.size) {
-        const bytes = JSON.stringify([...before]).length * 2 + JSON.stringify([...after]).length * 2;
-        undoStack.push({ before, after, bytes }); redoStack = [];
-        while (undoStack.length > 100 || undoStack.reduce((sum, entry) => sum + entry.bytes, 0) > historyLimit) undoStack.shift();
-        if (!undoStack.length) notify("Diese große Aktion überschreitet das Verlaufslimit von 16 MiB und kann nicht rückgängig gemacht werden.");
-      }
-    }
+    if (record === "strokes") for (const update of result.updates) recordHistory([update]);
+    else if (record) recordHistory(result.updates);
   });
 }
+function updateInkStatus() {
+  el("ink-recovery").hidden = !pendingInk.size;
+  el("ink-retry").hidden = !inkFailure;
+  el<HTMLButtonElement>("ink-retry").disabled = inkFlushing;
+  if (!pendingInk.size) return;
+  el("saving").classList.toggle("error", Boolean(inkFailure));
+  el("saving").textContent = inkFailure ? `${pendingInk.size} Strich(e) NICHT gespeichert – erneut versuchen oder sichern.` :
+    `${pendingInk.size} Strich(e) warten auf Speicherung – Weiterschreiben möglich.`;
+}
+function queueInk(stroke: BoardElement) {
+  pendingInk.set(stroke.id, stroke);
+  render(); updateInspector(); updateInkStatus();
+  run(flushInk);
+}
+async function flushInk() {
+  if (busy || inkFlushing || inkFailure || !pendingInk.size || !currentBoard) return;
+  inkFlushing = true;
+  try {
+    while (pendingInk.size) {
+      for (const [id, stroke] of pendingInk) {
+        const saved = elements.get(id);
+        if (saved && sameContent(saved, stroke)) {
+          recordHistory([{ id, version: saved.version, element: saved, previous: null }]);
+          pendingInk.delete(id);
+        }
+      }
+      if (!pendingInk.size) break;
+      const batch: BoardElement[] = [];
+      let bytes = 0;
+      for (const stroke of pendingInk.values()) {
+        const length = new Blob([JSON.stringify(stroke)]).size;
+        if (batch.length && bytes + length > 1024 * 1024) break;
+        batch.push(stroke); bytes += length;
+      }
+      await commit(batch.map((element) => ({ id: element.id, expectedVersion: 0, element })), "strokes");
+      for (const stroke of batch) pendingInk.delete(stroke.id);
+    }
+    el("saving").textContent = "Auf eurem Server gespeichert"; el("saving").classList.remove("error");
+  } catch (error) {
+    inkFailure = error instanceof Error ? error : new Error("Striche konnten nicht gespeichert werden.");
+    throw inkFailure;
+  } finally {
+    inkFlushing = false; updateInkStatus(); render(); updateInspector();
+  }
+}
+el("ink-retry").addEventListener("click", () => run(async () => {
+  if (inkFlushing || !pendingInk.size) return;
+  try {
+    await refreshBoard();
+    inkFailure = null;
+    await flushInk();
+  } catch (error) {
+    inkFailure = error instanceof Error ? error : new Error("Speicherung fehlgeschlagen.");
+    updateInkStatus(); throw inkFailure;
+  }
+}));
+el("ink-backup").addEventListener("click", () => {
+  if (!currentBoard || !pendingInk.size) return;
+  const batches: BoardElement[][] = [[]];
+  let bytes = 0;
+  for (const stroke of pendingInk.values()) {
+    const length = new Blob([JSON.stringify(stroke)]).size;
+    if (bytes + length > MAX_IMPORT_BYTES - 4096) { batches.push([]); bytes = 0; }
+    batches.at(-1)!.push(stroke); bytes += length + 1;
+  }
+  for (const [index, strokes] of batches.entries()) {
+    const document = { format: "uniboard", version: 2, name: "Ungespeicherte Striche", elements: strokes, comments: [] };
+    downloadBlob(new Blob([JSON.stringify(document)], { type: "application/json" }), `${safeName(currentBoard.name)}-ungespeichert-${index + 1}.uniboard.json`);
+  }
+});
 async function saveElements(upserts: BoardElement[], deletions: BoardElement[] = []) {
   await commit([...upserts.map((element) => ({ id: element.id, expectedVersion: element.version, element })),
     ...deletions.map((element) => ({ id: element.id, expectedVersion: element.version, element: null }))]);
 }
 async function historyAction(redo: boolean) {
+  if (pendingInk.size) throw new Error("Bitte zuerst die ausstehenden Striche speichern.");
   if (busy || gesture || !currentBoard) return;
   if (inspectorDirty) throw new Error("Bitte den Textentwurf zuerst übernehmen oder die Auswahl aufheben.");
   const stack = redo ? redoStack : undoStack, entry = stack.at(-1); if (!entry) return;
@@ -931,21 +1029,25 @@ function rebaseNavigation() {
 }
 canvas.addEventListener("pointerdown", (event) => {
   if (!currentBoard || event.button > 2) return;
-  if (!input.begin(contact(event), event.timeStamp)) { event.preventDefault(); return; }
+  if (!input.begin(contact(event))) { event.preventDefault(); return; }
+  canvas.setPointerCapture(event.pointerId);
   if (event.pointerType === "pen" && gesture && gesture.pointerId !== event.pointerId) cancelGesture();
   if (event.pointerType === "touch") {
-    canvas.setPointerCapture(event.pointerId);
     if (input.navigating) {
       cancelGesture(false); rebaseNavigation(); event.preventDefault(); return;
     }
+    if (input.penUsed) { event.preventDefault(); return; }
   }
-  if (gesture || (busy && !presentation)) return;
+  if (gesture || ((busy || pendingInk.size) && tool !== "stroke" && !presentation)) return;
+  if (tool === "stroke" && !presentation && new Set([...elements.keys(), ...pendingInk.keys()]).size >= MAX_ELEMENTS) {
+    notify("Das Board hat bereits 2000 Objekte. Bitte ein neues Board anlegen."); return;
+  }
   if (inlineEdit) { event.preventDefault(); run(finishInlineEdit); return; }
   const point = screenPoint(event);
   const active: Gesture = { mode: "pan", pointerId: event.pointerId, start: point, screen: { x: event.clientX, y: event.clientY },
     view: { x: view.x, y: view.y }, boardId: currentBoard.id, originals: new Map(), previews: new Map(), points: [],
     erased: new Map(), baseSelection: new Set(selected), end: point, targetId: null };
-  if (presentation || space || event.button === 1 || event.button === 2 || (event.pointerType === "touch" && input.penUsed)) active.mode = "pan";
+  if (presentation || space || event.button === 1 || event.button === 2) active.mode = "pan";
   else if (tool === "select") {
     const target = event.target instanceof Element ? event.target : null;
     const resizeId = target?.closest("[data-resize]")?.getAttribute("data-resize");
@@ -1003,8 +1105,7 @@ canvas.addEventListener("pointerdown", (event) => {
   updateInspector();
 });
 canvas.addEventListener("pointermove", (event) => {
-  if (event.pointerType === "pen" && event.buttons === 0 && gesture && input.touches.has(gesture.pointerId)) cancelGesture();
-  if (!input.move(contact(event), event.timeStamp)) {
+  if (!input.move(contact(event))) {
     if (gesture?.pointerId === event.pointerId) cancelGesture();
     if (navigation?.ids.includes(event.pointerId)) rebaseNavigation();
     return;
@@ -1063,7 +1164,7 @@ canvas.addEventListener("pointermove", (event) => {
         if (active.points.length >= MAX_POINTS) active.points = active.points.filter((_, index) => index % 2 === 0);
         active.points.push(next);
       }
-      active.previews.set(preview.id, normalizeStroke(preview, active.points));
+      scheduleInkPreview(); return;
     } else if (preview) {
       const arrow = preview.kind === "arrow", end = { x: snap(point.x), y: snap(point.y) };
       preview.x = arrow ? snap(active.start.x) : Math.min(end.x, snap(active.start.x));
@@ -1077,11 +1178,17 @@ canvas.addEventListener("pointermove", (event) => {
 });
 canvas.addEventListener("pointerup", (event) => {
   const navigating = event.pointerType === "touch" && input.navigating;
-  input.end(event.pointerId, event.timeStamp);
+  input.end(event.pointerId);
   if (navigating) { rebaseNavigation(); releasePointer(event.pointerId); return; }
   if (!gesture || event.pointerId !== gesture.pointerId) return;
   const completed = gesture; gesture = null;
   if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  const stroke = completed.mode === "draw" ? [...completed.previews.values()][0] : undefined;
+  if (stroke?.kind === "stroke") {
+    const last = screenPoint(event);
+    if (distance(completed.points.at(-1)!, last) > .1 && completed.points.length < MAX_POINTS) completed.points.push(last);
+    queueInk(normalizeStroke(stroke, completed.points)); return;
+  }
   render(); updateInspector();
   if ((completed.mode === "move" || completed.mode === "resize") && distance(completed.start, screenPoint(event)) < 1 / view.zoom) {
     const id = completed.mode === "move" ? completed.targetId : null;
@@ -1115,7 +1222,7 @@ function cancelGesture(release = true) {
   render(); updateInspector();
 }
 function endCancelledPointer(event: PointerEvent) {
-  input.end(event.pointerId, event.timeStamp);
+  input.end(event.pointerId);
   if (gesture?.pointerId === event.pointerId) cancelGesture();
   if (navigation?.ids.includes(event.pointerId)) rebaseNavigation();
   releasePointer(event.pointerId);
@@ -1130,6 +1237,9 @@ canvas.addEventListener("dblclick", (event) => {
   if (id && choose(new Set([id]))) beginInlineEdit(id);
 });
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+for (const name of ["touchstart", "touchmove", "gesturestart", "gesturechange"]) {
+  canvas.addEventListener(name, (event) => { if (currentBoard) event.preventDefault(); }, { passive: false });
+}
 canvas.addEventListener("wheel", (event) => { event.preventDefault(); zoom(Math.exp(-event.deltaY * .0015), screenPoint(event)); }, { passive: false });
 canvas.addEventListener("pointerleave", () => { if (!gesture) lastPresencePoint = null; });
 async function sendPresence() {
@@ -1200,6 +1310,7 @@ function downloadBlob(blob: Blob, name: string) {
 }
 const safeName = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, "_");
 el("export-button").addEventListener("click", () => run(async () => {
+  if (pendingInk.size) throw new Error("Ausstehende Striche zuerst speichern oder über „Ungespeicherte Striche sichern“ herunterladen.");
   if (!currentBoard || busy) return;
   if (inspectorDirty) throw new Error("Bitte den Textentwurf vor dem Export übernehmen.");
   const result = await api<Snapshot>(`/boards/${currentBoard.id}`), ids = new Set(result.elements.map((element) => element.id));
@@ -1210,6 +1321,7 @@ el("import-button").addEventListener("click", () => el<HTMLInputElement>("import
 el("import-file").addEventListener("change", () => run(async () => {
   const input = el<HTMLInputElement>("import-file"), file = input.files?.[0]; input.value = "";
   if (!file) return;
+  if (pendingInk.size) throw new Error("Bitte vor dem Import die ausstehenden Striche speichern.");
   if (file.size > MAX_IMPORT_BYTES) throw new Error("Importdatei darf maximal 32 MiB groß sein.");
   let document: unknown; try { document = JSON.parse(await file.text()); } catch { throw new Error("Die Datei enthält kein gültiges JSON."); }
   parseImport(document);
@@ -1249,6 +1361,7 @@ el("image-file").addEventListener("change", () => run(async () => {
   parseElement(element); await saveElements([element]); choose(new Set([element.id])); setTool("select");
 }));
 el("png-export").addEventListener("click", () => run(async () => {
+  if (pendingInk.size) throw new Error("Bitte vor dem PNG-Export die ausstehenden Striche speichern.");
   if (!currentBoard || busy) return;
   if (inspectorDirty) throw new Error("Bitte den Textentwurf vor dem PNG-Export übernehmen.");
   const snapshot = await api<Snapshot>(`/boards/${currentBoard.id}`);
@@ -1299,7 +1412,7 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("keyup", (event) => { if (event.code === "Space") space = false; });
 window.addEventListener("blur", () => { space = false; clearPointers(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) clearPointers(); });
-window.addEventListener("beforeunload", (event) => { if (busy || inspectorDirty || inlineEdit || el<HTMLTextAreaElement>("comment-text").value.trim()) event.preventDefault(); });
+window.addEventListener("beforeunload", (event) => { if (busy || pendingInk.size || inspectorDirty || inlineEdit || el<HTMLTextAreaElement>("comment-text").value.trim()) event.preventDefault(); });
 new ResizeObserver(() => { if (presentation) showPresentationFrame(); else scheduleRender(); }).observe(el("canvas-area"));
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool]")) button.addEventListener("click", () => setTool(button.dataset.tool as Tool));
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-close]")) button.addEventListener("click", () => el<HTMLDialogElement>(button.dataset.close!).close());
@@ -1316,7 +1429,10 @@ el("ungroup-selection").addEventListener("click", () => run(() => groupSelection
 el("select-all").addEventListener("click", () => { choose(new Set(elements.keys())); });
 el("help-button").addEventListener("click", () => el<HTMLDialogElement>("help-dialog").showModal());
 el("add-user").addEventListener("click", () => el<HTMLDialogElement>("user-dialog").showModal());
-function showBoardDialog() { el<HTMLDialogElement>("board-dialog").showModal(); el<HTMLInputElement>("board-name").focus(); }
+function showBoardDialog() {
+  if (pendingInk.size) { notify("Bitte zuerst die ausstehenden Striche speichern."); return; }
+  el<HTMLDialogElement>("board-dialog").showModal(); el<HTMLInputElement>("board-name").focus();
+}
 el("new-board").addEventListener("click", showBoardDialog); el("first-board").addEventListener("click", showBoardDialog);
 el("board-form").addEventListener("submit", (event) => {
   event.preventDefault(); run(async () => {
@@ -1332,7 +1448,10 @@ el("user-form").addEventListener("submit", (event) => {
     el<HTMLDialogElement>("user-dialog").close(); el<HTMLFormElement>("user-form").reset(); notify(`Konto „${username}“ wurde erstellt.`, true);
   });
 });
-el("logout").addEventListener("click", () => run(async () => { if (busy || !discardDraft()) return; await api("/logout", "POST", {}); signedOut(); }));
+el("logout").addEventListener("click", () => run(async () => {
+  if (pendingInk.size) throw new Error("Ausstehende Striche vor dem Abmelden speichern oder lokal sichern und danach die Seite neu laden.");
+  if (busy || !discardDraft()) return; await api("/logout", "POST", {}); signedOut();
+}));
 el("auth-form").addEventListener("submit", (event) => {
   event.preventDefault(); run(async () => {
     const button = el<HTMLButtonElement>("auth-submit"); button.disabled = true; el("auth-error").textContent = "";

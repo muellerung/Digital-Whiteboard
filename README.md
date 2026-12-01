@@ -162,7 +162,7 @@ Die Demo-Konfiguration legt nichts davon an.
 | Mehrfachauswahl | Umschalt + Klick oder Auswahlrechteck auf leerer Flaeche; Alt + Ziehen auch ueber Rahmen |
 | Ansicht verschieben | Rechte oder mittlere Maustaste gedrueckt halten und ziehen; alternativ Leertaste + ziehen (in jedem Werkzeug) |
 | Touch-Navigation | Zwei Finger ziehen: Ansicht verschieben; Abstand aendern: am gemeinsamen Mittelpunkt zoomen. Kein Werkzeugwechsel erforderlich |
-| Touch-Zeichnen | Ohne erkannten Stift zeichnet ein Finger im Stiftwerkzeug; nach erkannter Stifteingabe verschiebt ein Finger nur noch die Ansicht |
+| Touch-Zeichnen | Ohne erkannten Stift zeichnet ein Finger im Stiftwerkzeug; nach erkannter Stifteingabe navigieren nur zwei Finger |
 | Haftnotiz / Text | `N` / `T`, dann auf die Flaeche klicken |
 | Rechteck / Ellipse / Pfeil | `S` / `O` / `L`, dann aufziehen |
 | Freihand schreiben/zeichnen | `P`, linke Maustaste oder Stift gedrueckt halten; fuenf Farbvorgaben, freie Farbwahl und drei Strichstaerken (2/4/8 px) |
@@ -217,14 +217,16 @@ Nach Ende der Zweifingergeste zeichnet ein verbleibender Finger nicht
 ploetzlich weiter: Zuerst alle Finger abheben, dann neu ansetzen.
 
 Erkennt der Browser einen Stiftkontakt, hat dieser Vorrang vor Touch.
-Touchkontakte waehrend des Stiftstrichs und bis 400 ms danach werden
-unterdrueckt; diese Kontakte bleiben bis zum Abheben gesperrt. Auch eine
-gemeldete Stiftannaeherung (Hover) aktiviert den Schutz. Kontakte ab 40
-CSS-Pixel Breite oder Hoehe werden als moeglicher Handballen ignoriert.
-Nach erkanntem Stift dient ein einzelner Finger fuer den Rest dieses
-Seitenaufrufs nur noch der Navigation, nicht zum Zeichnen oder Bearbeiten.
-Zwei Finger funktionieren nach Abheben des Stifts und Ablauf der kurzen
-Schutzzeit weiterhin. Zum erneuten reinen Fingerzeichnen die Seite neu laden.
+Touchkontakte, die bereits beim Stiftkontakt aufliegen oder waehrenddessen
+beginnen, bleiben bis zu ihrem Abheben gesperrt. Neu aufgesetzte Finger
+funktionieren **sofort nach Abheben des Stifts**, ohne Wartezeit.
+Stift-Hover unterbricht keine Zweifingergeste. Es gibt keinen Ausschluss
+anhand der Kontaktgroesse: Safari und andere Browser koennen auch fuer normale
+Finger grosse Kontaktflaechen melden.
+Nach erkanntem Stift werden einzelne Touchkontakte fuer den Rest dieses
+Seitenaufrufs ignoriert, damit ein aufgelegter Handballen die Ansicht nicht
+verschiebt. Nur zwei neu aufgesetzte Finger navigieren. Zum erneuten reinen
+Fingerzeichnen die Seite neu laden.
 Bei Fokusverlust, Appwechsel oder abgebrochenem Kontakt werden Vorschauen
 verworfen und die Kontaktzustaende zurueckgesetzt.
 
@@ -350,9 +352,28 @@ oder Verbindungsfehler bleibt der direkte Textentwurf erhalten; zum
 Uebertragen den Entwurf kopieren, mit Esc schliessen und nach Pruefung des
 aktuellen Serverstands erneut bearbeiten. Ein Verbindungsfehler wird
 angezeigt; nicht bestaetigte Aenderungen gelten als **nicht gespeichert**.
-Auch Freihandstriche werden beim Loslassen gespeichert. Es gibt keine
-Offline-Warteschlange. Verbindet sich der Browser erneut,
-laedt er den Serverstand. Vor Schliessen auf den Speicherstatus achten.
+Freihandstriche werden lokal sofort angezeigt und beim Loslassen in einen
+Speicherpuffer gestellt. Neue Striche und Zweifingergesten warten nicht auf
+die Serverantwort. Der aktive Strich hat eine eigene SVG-Vorschau; nicht
+bei jeder Stiftbewegung wird das gesamte Board neu aufgebaut. Der Puffer
+sendet nacheinander begrenzte Pakete; Rueckgaengig bleibt je Einzelstrich
+moeglich. Erst **Auf eurem Server gespeichert** bestaetigt die Speicherung.
+
+Bei Fehlern bleiben unbestaetigte Striche sichtbar. **Speichern erneut
+versuchen** gleicht zuerst den Serverstand ab, damit eine verlorene Antwort
+nicht zu doppelten Strichen fuehrt. **Ungespeicherte Striche sichern**
+exportiert nur die gepufferten Striche als separates UniBoard-Dokument
+(bei Bedarf mehrere Dateien). Diese Sicherung spaeter als neues Board
+importieren; sie ersetzt nicht den Export des bereits gespeicherten Boards.
+Vor Boardwechsel, Praesentation, normalen Exporten oder Abmeldung muss der
+Puffer gespeichert sein. Bei abgelaufener Sitzung zuerst die ungespeicherten
+Striche sichern, dann neu laden und anmelden.
+
+Der Puffer liegt **nur im Arbeitsspeicher dieses Tabs**, nicht dauerhaft im
+Browser. Er ist kein vollstaendiger Offline-Modus. Bei App-/Browserabsturz
+oder Entladen durch iPadOS koennen ungesicherte Striche verloren gehen;
+eine Browserwarnung beim Verlassen ist nicht auf jedem Geraet garantiert.
+Vor Schliessen auf den Speicherstatus achten und bei Fehlern lokal sichern.
 
 Mehrere Personen koennen unterschiedliche Objekte gleichzeitig bearbeiten.
 Bei gleichzeitiger Aenderung desselben Objekts gewinnt die erste gespeicherte
@@ -401,6 +422,7 @@ public\index.html    Oberflaeche ohne externe Ressourcen
 public\styles.css    Eigenes responsives Design
 tests\server.test.mjs Automatisierte Integrationstests
 tests\input.test.mjs  Touch-/Stiftprioritaet und Mittelpunkt-Zoom
+tests\browser.test.mjs Optionale WebKit-Pruefung fuer Eingabe und Speicherpuffer
 dist\                Gebauter Server und Browsercode
 data\                Datenbank bei direktem Node-Start oder aelteren Installationen
 .runtime\            Portable Laufzeit und versionierte Werkzeugarchive
@@ -421,6 +443,16 @@ Build und Tests:
 .\Entwickeln.ps1
 .\Entwickeln.ps1 -Test
 ```
+
+Die optionale WebKit-Regressionspruefung in `tests\browser.test.mjs`
+benoetigt eine separat installierte Playwright-Version mit WebKit
+(geprueft mit Playwright 1.58.2). `UNIBOARD_PLAYWRIGHT` auf den absoluten
+Pfad zu deren `index.mjs` setzen und danach `.\Entwickeln.ps1 -Test`
+ausfuehren. Ohne diese Variable wird nur dieser Browsertest ausdruecklich
+uebersprungen. Produktions- und Render-Abhaengigkeiten bleiben unveraendert.
+Der Test prueft WebKit mit iPad-Viewport, native Einzel-Touches und
+synthetische Mehrfinger-/Stiftkontakte; er ersetzt keinen Apple-Pencil-Test
+auf einem echten iPad.
 
 Werkzeuge sind fest versioniert: TypeScript 5.9.3, `@types/node` 24.10.1,
 `undici-types` 7.16.0. `package-lock.json` verwendet offizielle npm-URLs mit
@@ -467,7 +499,8 @@ Projektbasis ist kein gepruefter Ersatz fuer eine produktionsreife Plattform.
 
 ## Durchgefuehrte Pruefungen
 
-- TypeScript-Build und 17 automatisierte Tests erfolgreich:
+- TypeScript-Build und 19 automatisierte Tests einschliesslich optionalem
+  WebKit-Test erfolgreich:
   Einrichtung/Anmeldung/Rollen, Speicherung nach Neustart, Objektkonflikte,
   Live-Verteilung/Abmeldung, Eingabe- und Ursprungspruefung sowie maximaler Import,
   Migration von Schema 1, atomare Mehrfachaktionen, Andockung/Wiederherstellung,
@@ -493,6 +526,16 @@ Projektbasis ist kein gepruefter Ersatz fuer eine produktionsreife Plattform.
   Wiederherstellung der Arbeitsansicht und natives Vollbild.
   Bei 390 Pixel Bildschirmbreite: volle Boardbreite, Projektleiste,
   erreichbares Stiftwerkzeug, Pinch und Praesentationsnavigation.
+- iPad-Korrektur: WebKit mit absichtlich blockierter Speicheranfrage:
+  fuenf Striche bleiben sichtbar und werden anschliessend vollstaendig
+  gespeichert; einzelne Undo-Schritte auch nach Sammelspeicherung.
+  Stift-Hover und grosse Fingerkontakte blockieren Pinch/Pan nicht.
+  Fehlerpuffer, JSON-Notfallsicherung, erneuter Versuch nach Netzwerkfehler,
+  verlorene Antwort ohne Duplikate und native WebKit-Einzeltouches geprueft.
+- Zusaetzlich native Chromium-Eingabeereignisse: zehn Stiftstriche bei
+  blockierter Speicheranfrage, danach unmittelbarer Pinch mit breiten
+  Fingerkontakten und gleichzeitigem Stift-Hover. Alle zehn Striche
+  wurden nach Freigabe der Anfrage gespeichert.
 
 Noch vor Ort pruefen: physischer Tablet-Stift, echte Verbindung zwischen zwei LAN-Rechnern,
 Firewallregeln und gegebenenfalls das lokal ausgestellte TLS-Zertifikat.

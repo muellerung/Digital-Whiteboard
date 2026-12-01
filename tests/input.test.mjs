@@ -34,7 +34,7 @@ test("multi-touch remains navigation until all accepted contacts lift", () => {
   assert.equal(input.begin(finger(3), 50), true);
 });
 
-test("pen preempts fingers and suppresses palms through pen-up until they lift", () => {
+test("pen preempts fingers but newly placed fingers navigate immediately after pen-up", () => {
   const input = new BoardInput();
   input.begin(finger(1), 0);
   input.begin(finger(2), 5);
@@ -45,22 +45,36 @@ test("pen preempts fingers and suppresses palms through pen-up until they lift",
   input.end(9, 100);
   assert.equal(input.move(finger(1), 1000), false);
   assert.equal(input.move(finger(3), 1000), false);
-  assert.equal(input.begin(finger(4), 200), false);
+  assert.equal(input.begin(finger(4), 101), true);
+  assert.equal(input.begin(finger(5), 102), true);
+  assert.equal(input.navigating, true);
   for (const id of [1, 2, 3, 4]) input.end(id, 1000);
-  assert.equal(input.begin(finger(5), 1100), true);
+  input.end(5);
+  assert.equal(input.begin(finger(6)), true);
   assert.equal(input.penUsed, true);
 });
 
-test("pen hover and large contacts suppress touch without accepting phantom moves", () => {
+test("large finger contacts and pen hover do not disable two-finger gestures", () => {
   const input = new BoardInput();
-  assert.equal(input.begin({ ...finger(1), width: 55 }, 0), false);
-  assert.equal(input.begin(finger(2), 10), true);
-  assert.equal(input.move({ ...finger(2), height: 50 }, 20), false);
-  assert.equal(input.touches.size, 0);
-  assert.equal(input.move(pen(), 100), false);
-  assert.equal(input.begin(finger(3), 200), false);
-  assert.equal(input.move(finger(4), 600), false);
+  assert.equal(input.move(pen()), false);
+  assert.equal(input.begin({ ...finger(1), width: 70, height: 60 }), true);
+  assert.equal(input.move(pen()), false);
+  assert.equal(input.begin({ ...finger(2), width: 60 }), true);
+  assert.equal(input.navigating, true);
+  assert.equal(input.move({ ...finger(2), height: 80 }), true);
+  assert.equal(input.touches.size, 2);
+  assert.equal(input.move(finger(4)), false);
   input.clear();
   assert.equal(input.navigating, false);
   assert.equal(input.begin(finger(4), 700), true);
+});
+
+test("pen cancellation allows the very next pen stroke without a cooldown", () => {
+  const input = new BoardInput();
+  assert.equal(input.begin(pen(9)), true);
+  input.end(9);
+  assert.equal(input.begin(pen(10)), true);
+  assert.equal(input.move(pen(10)), true);
+  input.clear();
+  assert.equal(input.begin(pen(11)), true);
 });
