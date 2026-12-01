@@ -75,7 +75,7 @@ p { line-height: 1.7; }
 .privacy-card p { margin: 7px 0 0; font-size: 10px; line-height: 1.7; color: #85907f; }
 .sidebar-bottom > small { display: block; font-size: 9px; color: #9aa394; margin: 17px 6px 0; }
 .canvas-area { position: fixed; top: 76px; bottom: 0; left: 238px; right: 0; background: #f8f9f5; overflow: hidden; }
-#canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
+#canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; overscroll-behavior: contain; }
 #canvas[data-tool="sticky"], #canvas[data-tool="text"], #canvas[data-tool="rectangle"], #canvas[data-tool="ellipse"], #canvas[data-tool="arrow"] { cursor: crosshair; }
 #elements text { pointer-events: none; }
 #elements text.frame-title { pointer-events: all; }
@@ -175,6 +175,18 @@ dialog label { margin-bottom: 20px; }
 .shortcut-list dd { margin: 0; color: #7a8876; }
 .toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); color: white; background: #843e34; border: 1px solid #ffffff33; padding: 14px 22px; border-radius: 9px; z-index: 20; font-size: 13px; max-width: min(650px, 90vw); box-shadow: 0 8px 35px #263a3422; }
 .toast.success { background: #284f40; }
+.presentation-controls { position: absolute; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 6px 12px; background: #fff; border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 4px 24px #263a3420; z-index: 5; }
+.presentation-controls button { min-width: 44px; min-height: 44px; border-radius: 7px; padding: 6px; font-size: 13px; white-space: nowrap; }
+.presentation-controls button:hover { background: #edf2e8; }
+#presentation-title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+#presentation-page { white-space: nowrap; font-size: 12px; }
+.presenting .topbar, .presenting .sidebar, .presenting .toolbar, .presenting .drawing-options,
+.presenting .inspector, .presenting .view-controls, .presenting .saving, .presenting .canvas-hint,
+.presenting #selection, .presenting #presence-layer { display: none !important; }
+.presenting .canvas-area { inset: 0; background: #fff; }
+.presenting #background { fill: #fff; }
+.presenting .board-object { cursor: grab; }
+#workspace:fullscreen { background: #fff; }
 @media (max-width: 1050px) {
   .sidebar { width: 195px; padding: 22px 10px 15px; }
   .canvas-area { left: 195px; }
@@ -212,4 +224,14 @@ dialog label { margin-bottom: 20px; }
   .empty-state { padding: 20px; }
   .empty-state h1 { font-size: 24px; }
   .shortcut-list { grid-template-columns: 110px 1fr; }
+  .topbar .brand, .topbar .board-heading { display: none; }
+  .topbar-right { width: 100%; justify-content: space-between; }
+  .topbar .quiet { min-height: 44px; }
+  .tool { width: 44px; height: 44px; }
+  .ink-preset { width: 36px; height: 36px; }
+  input, textarea, select { font-size: 16px; }
+  .sidebar { width: min(280px, 85vw); box-shadow: 8px 0 28px #263a3420; }
+  .canvas-area { left: 0; }
+  .presentation-controls { gap: 2px; padding: 4px; }
+  #presentation-title { display: none; }
 }

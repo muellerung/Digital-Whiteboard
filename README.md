@@ -161,6 +161,8 @@ Die Demo-Konfiguration legt nichts davon an.
 | Auswahl | `V`, Objekt anklicken |
 | Mehrfachauswahl | Umschalt + Klick oder Auswahlrechteck auf leerer Flaeche; Alt + Ziehen auch ueber Rahmen |
 | Ansicht verschieben | Rechte oder mittlere Maustaste gedrueckt halten und ziehen; alternativ Leertaste + ziehen (in jedem Werkzeug) |
+| Touch-Navigation | Zwei Finger ziehen: Ansicht verschieben; Abstand aendern: am gemeinsamen Mittelpunkt zoomen. Kein Werkzeugwechsel erforderlich |
+| Touch-Zeichnen | Ohne erkannten Stift zeichnet ein Finger im Stiftwerkzeug; nach erkannter Stifteingabe verschiebt ein Finger nur noch die Ansicht |
 | Haftnotiz / Text | `N` / `T`, dann auf die Flaeche klicken |
 | Rechteck / Ellipse / Pfeil | `S` / `O` / `L`, dann aufziehen |
 | Freihand schreiben/zeichnen | `P`, linke Maustaste oder Stift gedrueckt halten; fuenf Farbvorgaben, freie Farbwahl und drei Strichstaerken (2/4/8 px) |
@@ -191,6 +193,8 @@ Die Demo-Konfiguration legt nichts davon an.
 | Vorlagen | Links **Haftnotiz-Vorlagen**: Ideensammlung, Retrospektive oder Kanban in der aktuellen Ansicht einfuegen |
 | Sperren / Entsperren | Links **Auswahl und Anordnung**; gesperrte Objekte bleiben auswaehlbar und kommentierbar |
 | Ebenen | Dort **Nach vorne / Nach hinten**; Rahmen bleiben hinter anderen Inhalten |
+| Praesentieren | Oben **Praesentieren**; Rahmen in Erstellreihenfolge mit Pfeiltasten oder Vor/Zurueck zeigen. Ohne Rahmen wird das gesamte Board gezeigt |
+| Vollbild | Optional im Praesentationsmodus. **Beenden** oder Esc stellt die vorherige Arbeitsansicht und Auswahl wieder her |
 
 Tasten gelten ausserhalb von Eingabefeldern. Unter macOS wird auch Cmd statt
 Strg unterstuetzt. Alle Befehle gibt es auch als Schaltflaechen.
@@ -199,6 +203,66 @@ aktuellen Tab bis zum Neuladen. Das Handwerkzeug wurde durch direktes
 Verschieben mit der rechten/mittleren Maustaste oder Leertaste ersetzt.
 Fuer Touchgeraete mit Bildschirmtastatur bleiben die Texteingabe und der
 Uebernehmen-Knopf im Eigenschaftenfenster als Alternative erhalten.
+Auf kleinen Bildschirmen ist die Projektleiste anfangs ausgeblendet und ueber
+**Projekte** als ueberlagerte Leiste erreichbar. Die Werkzeugleiste ist
+horizontal scrollbar und hat groessere Touchflaechen.
+
+### Touch, Stift und Handballenschutz
+
+Zwei Finger zoomen und verschieben die Ansicht gleichzeitig in **jedem**
+Werkzeug, auch bei ausgewaehltem Stift oder Radierer. Eine begonnene
+Fingeraktion (Zeichnen, Objektverschieben, Radieren oder Notiz anlegen) wird
+beim zweiten Finger verworfen, ohne sie auf dem Server zu speichern.
+Nach Ende der Zweifingergeste zeichnet ein verbleibender Finger nicht
+ploetzlich weiter: Zuerst alle Finger abheben, dann neu ansetzen.
+
+Erkennt der Browser einen Stiftkontakt, hat dieser Vorrang vor Touch.
+Touchkontakte waehrend des Stiftstrichs und bis 400 ms danach werden
+unterdrueckt; diese Kontakte bleiben bis zum Abheben gesperrt. Auch eine
+gemeldete Stiftannaeherung (Hover) aktiviert den Schutz. Kontakte ab 40
+CSS-Pixel Breite oder Hoehe werden als moeglicher Handballen ignoriert.
+Nach erkanntem Stift dient ein einzelner Finger fuer den Rest dieses
+Seitenaufrufs nur noch der Navigation, nicht zum Zeichnen oder Bearbeiten.
+Zwei Finger funktionieren nach Abheben des Stifts und Ablauf der kurzen
+Schutzzeit weiterhin. Zum erneuten reinen Fingerzeichnen die Seite neu laden.
+Bei Fokusverlust, Appwechsel oder abgebrochenem Kontakt werden Vorschauen
+verworfen und die Kontaktzustaende zurueckgesetzt.
+
+**Dies ist browserseitige Kontaktunterdrueckung, keine garantierte
+Hardware-Handballenerkennung.** Das Geraet und sein Treiber muessen einen
+aktiven Stift als `pointerType=pen` melden. Passive kapazitive Stifte, die
+wie Finger gemeldet werden, lassen sich nicht verlaesslich unterscheiden.
+Die Kontaktgroesse wird nicht von jedem Geraet zuverlaessig gemeldet.
+Aktuelle Browser mit Pointer Events verwenden. Apple Pencil/iPad Safari,
+Android und Linux Mint/Wacom muessen am echten Geraet getestet werden;
+eine bestimmte Schreiblatenz oder vollstaendige Handballenerkennung ist
+damit noch nicht nachgewiesen.
+
+### Frontalunterricht und Praesentation
+
+Rahmen als Unterrichtsabschnitte anlegen; die Erstellreihenfolge ist die
+Praesentationsreihenfolge. **Praesentieren** blendet alle Bearbeitungsleisten,
+Raster, Auswahl und fremde Mauszeiger aus. Bearbeitung und Bearbeitungs-
+Tastenkuerzel sind dann gesperrt. Pfeiltasten, Bild auf/ab oder die sichtbaren
+Navigationsschaltflaechen wechseln zwischen den Rahmen; Touch-Gesten,
+Mausrad und Ziehen bewegen weiterhin nur die Ansicht. Noch ungespeicherte
+Text-/Kommentarentwuerfe muessen vorher gespeichert oder verworfen werden.
+Ohne Rahmen wird das gesamte Board angezeigt.
+
+**Vollbild** nutzt die Browser-Vollbildfunktion nur auf ausdruecklichen Klick.
+Wenn diese auf dem Geraet nicht verfuegbar ist, bleibt der ablenkungsfreie
+Praesentationsmodus im Browserfenster benutzbar. Esc kann vom Browser zuerst
+zum Verlassen des nativen Vollbilds verwendet werden; **Beenden** ist immer
+sichtbar. Beim Beenden werden Zoom, Position, Auswahl und Werkzeug der
+Arbeitsansicht wiederhergestellt. Das Board bleibt live mit dem Server
+verbunden; dies ist keine unveraenderliche Praesentationskopie.
+
+Nach Abstimmung umfasst dieser Ausbauschritt Touch/Gesten, Handballenschutz
+und Praesentation. PDF-/PPTX-Import, MP4-Wiedergabe, ein separates Markerwerkzeug,
+ein lokaler Offline-Arbeitsbereich und KI-Strukturierung sind **noch nicht**
+implementiert. Der Render-Free-Datenverlust und die bisherige Abhaengigkeit
+von einer Serververbindung bleiben unveraendert. Diese Version erfuellt
+deshalb noch nicht den gesamten Use Case Unterrichtsvorbereitung.
 
 Sperren schuetzt vor versehentlicher Bearbeitung und wird serverseitig fuer
 direkte Objektaktionen geprueft: Eine Aktion mit gesperrten Objekten wird
@@ -216,8 +280,9 @@ browserseitig unterstuetztem Stift. Kurven werden als skalierbare Punktfolgen
 gespeichert, nicht als Screenshots. Einzelne Punkte sind ebenfalls moeglich.
 Farbe und Strichstaerke werden fuer neue Striche eingestellt. Der Radierer
 entfernt **ganze Striche**, nicht einzelne Pixel. Eine Radiergeste ist ein
-gemeinsamer, rueckgaengig machbarer Schritt. Druckempfindlichkeit,
-Handschrifterkennung und automatische Handballenerkennung sind nicht enthalten.
+gemeinsamer, rueckgaengig machbarer Schritt. Druckempfindlichkeit und
+Handschrifterkennung sind nicht enthalten. Grenzen des browserseitigen
+Handballenschutzes siehe oben.
 
 Rahmen liegen hinter den Inhalten. Beim Verschieben eines Rahmens werden
 vollstaendig enthaltene Objekte und ihre Gruppen mitgenommen; beim Aendern
@@ -329,11 +394,13 @@ Node.js-Laufzeit. VS Code ist nur zum Entwickeln noetig, nicht zum Betrieb.
 ```text
 src\model.ts          Gemeinsames Datenmodell und Eingabevalidierung
 src\geometry.ts       Andockpunkte, Rahmengeometrie und Strich-Treffertests
+src\input.ts          Stift-/Touchkontakte, Handballenschutz und Zoomgeometrie
 src\server.ts         HTTP(S), Konten, Sitzungen, SQLite, Live-Ereignisse
 src\client.ts         SVG-Whiteboard, Werkzeuge, Navigation, lokale API
 public\index.html    Oberflaeche ohne externe Ressourcen
 public\styles.css    Eigenes responsives Design
 tests\server.test.mjs Automatisierte Integrationstests
+tests\input.test.mjs  Touch-/Stiftprioritaet und Mittelpunkt-Zoom
 dist\                Gebauter Server und Browsercode
 data\                Datenbank bei direktem Node-Start oder aelteren Installationen
 .runtime\            Portable Laufzeit und versionierte Werkzeugarchive
@@ -400,7 +467,7 @@ Projektbasis ist kein gepruefter Ersatz fuer eine produktionsreife Plattform.
 
 ## Durchgefuehrte Pruefungen
 
-- TypeScript-Build und acht automatisierte Integrationstests erfolgreich:
+- TypeScript-Build und 17 automatisierte Tests erfolgreich:
   Einrichtung/Anmeldung/Rollen, Speicherung nach Neustart, Objektkonflikte,
   Live-Verteilung/Abmeldung, Eingabe- und Ursprungspruefung sowie maximaler Import,
   Migration von Schema 1, atomare Mehrfachaktionen, Andockung/Wiederherstellung,
@@ -416,6 +483,16 @@ Projektbasis ist kein gepruefter Ersatz fuer eine produktionsreife Plattform.
   Der native Download-Speicherdialog konnte im integrierten Testbrowser nicht
   automatisiert bestaetigt werden.
 - Offline-Paketwiederherstellung mit leerem npm-Cache erfolgreich.
+- Touch-Erweiterung: Tests fuer kombiniertes Verschieben/Zoomen samt
+  Zoomgrenzen, Kontaktwechsel, Stiftvorrang, Hover, grosse Kontakte und
+  Sperre bis zum Abheben. Browserpruefung mit echten Chromium-Eingabeereignissen:
+  Pinch/Pan ohne versehentliche Striche, Abbruch von Notiz-/Form-/Radier-
+  Vorschauen, Fingerzeichnen, gleichzeitiger Stift-/Touchkontakt.
+- Praesentation im Browser geprueft: sichtbare Navigation,
+  Rahmenreihenfolge, Tastensteuerung, Bearbeitungssperre,
+  Wiederherstellung der Arbeitsansicht und natives Vollbild.
+  Bei 390 Pixel Bildschirmbreite: volle Boardbreite, Projektleiste,
+  erreichbares Stiftwerkzeug, Pinch und Praesentationsnavigation.
 
 Noch vor Ort pruefen: physischer Tablet-Stift, echte Verbindung zwischen zwei LAN-Rechnern,
 Firewallregeln und gegebenenfalls das lokal ausgestellte TLS-Zertifikat.

@@ -43,6 +43,7 @@
       <div class="topbar-right">
         <button id="toggle-sidebar" class="quiet" aria-pressed="false" title="Projektleiste ein-/ausblenden">Projekte</button>
         <button id="toggle-inspector" class="quiet" aria-pressed="false" title="Eigenschaften ein-/ausblenden">Eigenschaften</button>
+        <button id="present-button" class="quiet" disabled>Präsentieren</button>
         <span id="connection" class="connection"><span class="dot"></span><span id="connection-label">Verbinde …</span></span>
         <button id="help-button" class="quiet" title="Bedienung und Tastenkürzel">? <span>Hilfe</span></button>
         <span id="avatar" class="avatar"></span>
@@ -140,7 +141,7 @@
         <label>Stiftfarbe<input id="ink-color" type="color" value="#263a34"></label>
         <label>Strichstärke<select id="ink-width"><option value="2">Fein · 2 px</option><option value="4" selected>Mittel · 4 px</option><option value="8">Breit · 8 px</option></select></label>
         <button id="toggle-eraser" class="quiet" title="Stift / Radierer wechseln (E / P)" aria-pressed="false">Radierer</button>
-        <span id="drawing-description">Maus oder Stift gedrückt halten und zeichnen.</span>
+        <span id="drawing-description">Zeichnen mit Maus, Finger oder Stift. Zwei Finger bewegen und zoomen.</span>
       </div>
       <textarea id="inline-editor" class="inline-editor" maxlength="2000" aria-label="Objekttext direkt bearbeiten" hidden></textarea>
       <div id="canvas-hint" class="canvas-hint" hidden>Ideen brauchen Platz. Klick auf eine Haftnotiz, um loszulegen.</div>
@@ -150,6 +151,14 @@
         <button id="zoom-in" title="Vergrößern" aria-label="Vergrößern">+</button>
         <span></span><button id="fit-view" title="Alle Inhalte anzeigen" aria-label="Alle Inhalte anzeigen">⊡</button>
       </div>
+      <nav id="presentation-controls" class="presentation-controls" aria-label="Präsentation" hidden>
+        <span id="presentation-title"></span>
+        <button id="presentation-prev" aria-label="Vorheriger Rahmen" title="Vorheriger Rahmen (Pfeil links)">←</button>
+        <output id="presentation-page" aria-live="polite"></output>
+        <button id="presentation-next" aria-label="Nächster Rahmen" title="Nächster Rahmen (Pfeil rechts)">→</button>
+        <button id="presentation-fullscreen">Vollbild</button>
+        <button id="presentation-exit">Beenden</button>
+      </nav>
       <aside id="inspector" class="inspector" hidden>
         <div class="inspector-title"><strong id="selection-kind">Objekt</strong><button id="deselect" class="icon-button" aria-label="Auswahl aufheben">×</button></div>
         <label id="text-field">Inhalt<textarea id="element-text" rows="5" maxlength="2000" placeholder="Deine Idee …"></textarea></label>
@@ -198,6 +207,9 @@
       <dt>Leertaste + Ziehen</dt><dd>Ansicht verschieben</dd>
       <dt>Rechte / mittlere Maustaste</dt><dd>Gedrückt halten und ziehen: Ansicht in jedem Werkzeug verschieben</dd>
       <dt>Mausrad / Trackpad</dt><dd>Zoomen am Mauszeiger</dd>
+      <dt>Zwei Finger</dt><dd>In jedem Werkzeug verschieben und durch Zusammen-/Auseinanderziehen zoomen</dd>
+      <dt>Stift und Handballen</dt><dd>Während Stifteingabe werden Touchkontakte unterdrückt. Nach erkanntem Stift bewegt ein Finger die Ansicht statt zu zeichnen; zwei Finger zoomen weiterhin.</dd>
+      <dt>Präsentieren</dt><dd>Rahmen in Erstellreihenfolge zeigen. Pfeiltasten oder Schaltflächen blättern; Beenden/Esc stellt die Arbeitsansicht wieder her. Vollbild ist optional.</dd>
       <dt>Doppelklick</dt><dd>Notiz-/Objekttext direkt bearbeiten; Verlassen speichert, Esc verwirft, Strg+Enter speichert</dd>
       <dt>Entf / Rücktaste</dt><dd>Ausgewähltes Objekt löschen</dd>
       <dt>Esc</dt><dd>Auswahl aufheben, Auswahlwerkzeug aktivieren</dd>

@@ -495,7 +495,8 @@ export async function createApplication(options: Options = {}) {
         "/styles.css": [join(root, "public", "styles.css"), "text/css; charset=utf-8"],
         "/client.js": [join(root, "dist", "client.js"), "text/javascript; charset=utf-8"],
         "/model.js": [join(root, "dist", "model.js"), "text/javascript; charset=utf-8"],
-        "/geometry.js": [join(root, "dist", "geometry.js"), "text/javascript; charset=utf-8"]
+        "/geometry.js": [join(root, "dist", "geometry.js"), "text/javascript; charset=utf-8"],
+        "/input.js": [join(root, "dist", "input.js"), "text/javascript; charset=utf-8"]
       };
       if (path === "/favicon.ico") { res.writeHead(204); res.end(); return; }
       const asset = assets[path];

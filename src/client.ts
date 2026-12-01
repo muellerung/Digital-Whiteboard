@@ -1,6 +1,8 @@
 import { COLORS, MAX_IMAGE_BYTES, MAX_IMPORT_BYTES, MAX_POINTS, isRecord, orderedElements, parseElement, parseImport } from "./model.js";
 import type { Board, BoardComment, BoardElement, ElementChange, ElementUpdate, Kind, Point, Presence, TimerState, User } from "./model.js";
 import { bounds, contains, distance, nearestBinding, resolveArrow, strokeHit, unionBounds } from "./geometry.js";
+import { BoardInput, transformView } from "./input.js";
+import type { Contact, View } from "./input.js";
 
 function el<T extends Element = HTMLElement>(id: string): T {
   const found = document.querySelector<T>(`#${id}`);
@@ -37,7 +39,7 @@ interface Snapshot {
 }
 interface HistoryEntry { before: Map<string, BoardElement | null>; after: Map<string, BoardElement | null>; bytes: number }
 interface Gesture {
-  mode: "pan" | "move" | "draw" | "resize" | "marquee" | "erase";
+  mode: "pan" | "move" | "draw" | "resize" | "marquee" | "erase" | "create";
   pointerId: number; start: Point; screen: Point; view: Point; boardId: string;
   originals: Map<string, BoardElement>; previews: Map<string, BoardElement>;
   points: Point[]; erased: Map<string, BoardElement>; baseSelection: Set<string>; end: Point;
@@ -66,6 +68,9 @@ let lastObjectTap: { id: string; time: number; point: Point } | null = null;
 let timer: TimerState = { endsAt: null, remainingMs: 300_000, version: 0 }, serverOffset = 0, durationDirty = false;
 let lastPresencePoint: Point | null = null, lastPresenceSent = 0, presencePending = false, presenceErrorShown = false;
 const clientId = makeId(), view = { x: -420, y: -280, zoom: 1 };
+const input = new BoardInput();
+let navigation: { ids: number[]; points: Point[]; view: View } | null = null;
+let presentation: { view: View; selection: Set<string>; frameId: string | null } | null = null;
 const historyLimit = 16 * 1024 * 1024;
 const inkColor = () => el<HTMLInputElement>("ink-color").value;
 const inkWidth = () => Number(el<HTMLSelectElement>("ink-width").value);
@@ -99,6 +104,8 @@ async function api<T>(path: string, method = "GET", data?: unknown): Promise<T> 
   return result as T;
 }
 function resetBoardState() {
+  leavePresentation();
+  clearPointers();
   lastObjectTap = null;
   inlineEdit = null; inlineEditor.hidden = true;
   gesture = null; elements.clear(); revisions.clear(); comments.clear(); presences.clear(); selected.clear();
@@ -233,6 +240,7 @@ function updateWorkspace() {
   for (const id of ["toolbar", "canvas-hint", "view-controls"]) el(id).hidden = !active;
   canvas.toggleAttribute("hidden", !active);
   for (const id of ["export-button", "png-export", "image-button"]) el<HTMLButtonElement>(id).disabled = !active;
+  el<HTMLButtonElement>("present-button").disabled = !active;
   el("board-title").textContent = currentBoard?.name ?? "Eure Boards"; el("saving").hidden = !active;
   setTool(tool); updateInspector(); render();
 }
@@ -249,7 +257,7 @@ function updateView() {
   positionInlineEditor(); positionToolbar();
 }
 function zoom(factor: number, point?: Point) {
-  if (gesture) return;
+  if (gesture || input.navigating) return;
   const { w, h } = size(), anchor = point ?? { x: view.x + w / view.zoom / 2, y: view.y + h / view.zoom / 2 }, before = view.zoom;
   view.zoom = Math.max(.15, Math.min(3, before * factor));
   view.x = anchor.x - (anchor.x - view.x) * before / view.zoom; view.y = anchor.y - (anchor.y - view.y) * before / view.zoom;
@@ -258,10 +266,78 @@ function zoom(factor: number, point?: Point) {
 function fitElements(targets: BoardElement[]) {
   if (!targets.length) { updateView(); return; }
   const b = unionBounds(targets.map((target) => resolveArrow(target, elements))), { w, h } = size();
-  view.zoom = Math.max(.15, Math.min(1.2, Math.max(50, w - 140) / Math.max(b.w, 1), Math.max(50, h - 220) / Math.max(b.h, 1)));
+  view.zoom = Math.max(.15, Math.min(presentation ? 3 : 1.2,
+    Math.max(50, w - (presentation ? 48 : 140)) / Math.max(b.w, 1),
+    Math.max(50, h - (presentation ? 140 : 220)) / Math.max(b.h, 1)));
   view.x = b.x + b.w / 2 - w / view.zoom / 2; view.y = b.y + b.h / 2 - h / view.zoom / 2; render();
 }
 function fitView() { if (!gesture) fitElements([...elements.values()]); }
+function presentationFrames() {
+  return [...elements.values()].filter((element) => element.kind === "frame");
+}
+function showPresentationFrame() {
+  if (!presentation) return;
+  const frame = presentation.frameId ? elements.get(presentation.frameId) : undefined;
+  fitElements(frame ? [frame] : [...elements.values()]);
+}
+function updatePresentation() {
+  if (!presentation) return;
+  const frames = presentationFrames();
+  let index = frames.findIndex((frame) => frame.id === presentation!.frameId);
+  if (index < 0 && (frames.length || presentation.frameId)) {
+    presentation.frameId = frames[0]?.id ?? null;
+    index = frames.length ? 0 : -1;
+    requestAnimationFrame(showPresentationFrame);
+  }
+  el("presentation-title").textContent = frames[index]?.text || currentBoard?.name || "Board";
+  el("presentation-page").textContent = frames.length ? `${index + 1} / ${frames.length}` : "Gesamtes Board";
+  el<HTMLButtonElement>("presentation-prev").disabled = index <= 0;
+  el<HTMLButtonElement>("presentation-next").disabled = index < 0 || index >= frames.length - 1;
+}
+function stepPresentation(delta: number) {
+  if (!presentation || input.touches.size || gesture) return;
+  const frames = presentationFrames(), index = frames.findIndex((frame) => frame.id === presentation!.frameId);
+  const next = frames[index + delta];
+  if (!next) return;
+  presentation.frameId = next.id; showPresentationFrame();
+}
+function leavePresentation() {
+  const previous = presentation;
+  if (!previous) return;
+  presentation = null;
+  clearPointers();
+  el("workspace").classList.remove("presenting");
+  el("presentation-controls").hidden = true;
+  Object.assign(view, previous.view);
+  selected = new Set([...previous.selection].filter((id) => elements.has(id)));
+  render(); updateInspector();
+  if (document.fullscreenElement === el("workspace")) run(() => document.exitFullscreen());
+  canvas.focus({ preventScroll: true });
+}
+el("present-button").addEventListener("click", () => run(async () => {
+  if (!currentBoard || presentation) return;
+  if (busy || gesture || input.touches.size) throw new Error("Bitte zuerst die laufende Änderung abschließen.");
+  if (inlineEdit) await finishInlineEdit();
+  if (inspectorDirty || el<HTMLTextAreaElement>("comment-text").value.trim()) {
+    throw new Error("Bitte Text- und Kommentarentwürfe vor der Präsentation speichern oder verwerfen.");
+  }
+  presentation = { view: { ...view }, selection: new Set(selected), frameId: presentationFrames()[0]?.id ?? null };
+  selected.clear();
+  el("workspace").classList.add("presenting");
+  el("presentation-controls").hidden = false;
+  el<HTMLButtonElement>("presentation-fullscreen").disabled = !document.fullscreenEnabled;
+  showPresentationFrame(); updateInspector(); canvas.focus({ preventScroll: true });
+}));
+el("presentation-prev").addEventListener("click", () => stepPresentation(-1));
+el("presentation-next").addEventListener("click", () => stepPresentation(1));
+el("presentation-exit").addEventListener("click", leavePresentation);
+el("presentation-fullscreen").addEventListener("click", () => run(async () => {
+  if (document.fullscreenElement === el("workspace")) await document.exitFullscreen();
+  else await el("workspace").requestFullscreen();
+}));
+document.addEventListener("fullscreenchange", () => {
+  el("presentation-fullscreen").textContent = document.fullscreenElement === el("workspace") ? "Fenster" : "Vollbild";
+});
 function wrapText(text: string, maxChars: number) {
   const lines: string[] = [];
   for (const paragraph of text.split("\n")) {
@@ -349,6 +425,7 @@ function render() {
       fill: "#4b80641a", stroke: "#4b8064", "stroke-width": 1 / view.zoom, "pointer-events": "none" }));
   }
   renderPresence(); renderFrames(); renderSearch();
+  updatePresentation();
   el("canvas-hint").hidden = !currentBoard || elements.size > 0;
 }
 function renderPresence() {
@@ -408,7 +485,7 @@ function positionInlineEditor() {
 }
 function beginInlineEdit(id: string) {
   const original = elements.get(id);
-  if (!original || !currentBoard || busy || inlineEdit || ["arrow", "stroke", "image"].includes(original.kind)) return;
+  if (!original || !currentBoard || busy || inlineEdit || presentation || ["arrow", "stroke", "image"].includes(original.kind)) return;
   if (original.locked) { notify("Das Objekt ist gesperrt. Zum Bearbeiten zuerst entsperren."); return; }
   if (inspectorDirty) {
     if (!discardDraft()) return;
@@ -506,6 +583,10 @@ el("toggle-inspector").addEventListener("click", () => {
   el("toggle-inspector").setAttribute("aria-pressed", String(inspectorHidden)); updateInspector();
 });
 el("board-search").addEventListener("input", renderSearch);
+if (matchMedia("(max-width: 760px)").matches) {
+  el("workspace").classList.add("sidebar-hidden");
+  el("toggle-sidebar").setAttribute("aria-pressed", "true");
+}
 
 function singleSelected() { return selected.size === 1 ? elements.get([...selected][0]!) : undefined; }
 function updateInspector(force = false) {
@@ -595,7 +676,7 @@ function setTool(next: Tool) {
   el("ink-presets").hidden = tool === "eraser";
   el("toggle-eraser").textContent = tool === "eraser" ? "Zum Stift (P)" : "Radierer (E)";
   el("toggle-eraser").setAttribute("aria-pressed", String(tool === "eraser"));
-  el("drawing-description").textContent = tool === "eraser" ? "Ganze Striche radieren. Rechts ziehen: Ansicht bewegen." : tool === "arrow" ? "An Formen andocken. Rechts ziehen: Ansicht bewegen." : "Links zeichnen. Rechts ziehen: Ansicht bewegen.";
+  el("drawing-description").textContent = tool === "eraser" ? "Ganze Striche radieren. Zwei Finger bewegen und zoomen." : tool === "arrow" ? "An Formen andocken. Zwei Finger bewegen und zoomen." : "Zeichnen mit Maus, Finger oder Stift. Zwei Finger bewegen und zoomen.";
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool]")) {
     const active = button.dataset.tool === tool; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active));
   }
@@ -691,6 +772,7 @@ function sameContent(a: BoardElement | null, b: BoardElement | null) {
   return JSON.stringify(parseElement({ ...a, version: 0 })) === JSON.stringify(parseElement({ ...b, version: 0 }));
 }
 async function commit(changes: ElementChange[], record = true) {
+  if (presentation) throw new Error("Im Präsentationsmodus sind keine Änderungen möglich.");
   if (!currentBoard || !changes.length) return;
   const boardId = currentBoard.id;
   await mutate(async () => {
@@ -826,14 +908,44 @@ function normalizeStroke(element: BoardElement, points: Point[]) {
 function eraseAt(point: Point, active: Gesture) {
   for (const element of elements.values()) if (!element.locked && !active.erased.has(element.id) && strokeHit(element, point, 10 / view.zoom)) active.erased.set(element.id, element);
 }
+function contact(event: PointerEvent): Contact {
+  const rect = canvas.getBoundingClientRect();
+  return { id: event.pointerId, type: event.pointerType, x: event.clientX - rect.left, y: event.clientY - rect.top,
+    width: event.width, height: event.height };
+}
+function releasePointer(id: number) {
+  if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+}
+function clearPointers() {
+  const ids = [...input.touches.keys()];
+  if (gesture) ids.push(gesture.pointerId);
+  input.clear(); navigation = null;
+  cancelGesture();
+  for (const id of ids) releasePointer(id);
+}
+function rebaseNavigation() {
+  const entries = [...input.touches].slice(0, 2);
+  navigation = entries.length === 2 ? {
+    ids: entries.map(([id]) => id), points: entries.map(([, point]) => point), view: { ...view }
+  } : null;
+}
 canvas.addEventListener("pointerdown", (event) => {
-  if (!currentBoard || busy || gesture || event.button > 2 || !event.isPrimary) return;
+  if (!currentBoard || event.button > 2) return;
+  if (!input.begin(contact(event), event.timeStamp)) { event.preventDefault(); return; }
+  if (event.pointerType === "pen" && gesture && gesture.pointerId !== event.pointerId) cancelGesture();
+  if (event.pointerType === "touch") {
+    canvas.setPointerCapture(event.pointerId);
+    if (input.navigating) {
+      cancelGesture(false); rebaseNavigation(); event.preventDefault(); return;
+    }
+  }
+  if (gesture || (busy && !presentation)) return;
   if (inlineEdit) { event.preventDefault(); run(finishInlineEdit); return; }
   const point = screenPoint(event);
   const active: Gesture = { mode: "pan", pointerId: event.pointerId, start: point, screen: { x: event.clientX, y: event.clientY },
     view: { x: view.x, y: view.y }, boardId: currentBoard.id, originals: new Map(), previews: new Map(), points: [],
     erased: new Map(), baseSelection: new Set(selected), end: point, targetId: null };
-  if (space || event.button === 1 || event.button === 2) active.mode = "pan";
+  if (presentation || space || event.button === 1 || event.button === 2 || (event.pointerType === "touch" && input.penUsed)) active.mode = "pan";
   else if (tool === "select") {
     const target = event.target instanceof Element ? event.target : null;
     const resizeId = target?.closest("[data-resize]")?.getAttribute("data-resize");
@@ -872,9 +984,8 @@ canvas.addEventListener("pointerdown", (event) => {
   } else if (tool === "sticky" || tool === "text") {
     if (!discardDraft()) return;
     el<HTMLTextAreaElement>("comment-text").value = "";
-    inspectorDirty = false; const element = newElement(tool, point); selected = new Set([element.id]); setTool("select");
-    run(async () => { await saveElements([element]); updateInspector(); beginInlineEdit(element.id); });
-    event.preventDefault(); return;
+    inspectorDirty = false; active.mode = "create";
+    const element = newElement(tool, point); active.previews.set(element.id, element);
   } else {
     if (!discardDraft()) return;
     inspectorDirty = false;
@@ -892,6 +1003,22 @@ canvas.addEventListener("pointerdown", (event) => {
   updateInspector();
 });
 canvas.addEventListener("pointermove", (event) => {
+  if (event.pointerType === "pen" && event.buttons === 0 && gesture && input.touches.has(gesture.pointerId)) cancelGesture();
+  if (!input.move(contact(event), event.timeStamp)) {
+    if (gesture?.pointerId === event.pointerId) cancelGesture();
+    if (navigation?.ids.includes(event.pointerId)) rebaseNavigation();
+    return;
+  }
+  if (event.pointerType === "touch" && input.navigating) {
+    if (navigation) {
+      const first = input.touches.get(navigation.ids[0]!), second = input.touches.get(navigation.ids[1]!);
+      if (first && second) {
+        Object.assign(view, transformView(navigation.view, navigation.points[0]!, navigation.points[1]!, first, second));
+        scheduleRender();
+      }
+    }
+    event.preventDefault(); return;
+  }
   const point = screenPoint(event); lastPresencePoint = point;
   if (Date.now() - lastPresenceSent > 160) run(sendPresence);
   if (!gesture || event.pointerId !== gesture.pointerId) return;
@@ -949,6 +1076,9 @@ canvas.addEventListener("pointermove", (event) => {
   scheduleRender();
 });
 canvas.addEventListener("pointerup", (event) => {
+  const navigating = event.pointerType === "touch" && input.navigating;
+  input.end(event.pointerId, event.timeStamp);
+  if (navigating) { rebaseNavigation(); releasePointer(event.pointerId); return; }
   if (!gesture || event.pointerId !== gesture.pointerId) return;
   const completed = gesture; gesture = null;
   if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
@@ -967,22 +1097,33 @@ canvas.addEventListener("pointerup", (event) => {
   lastObjectTap = null;
   if (completed.mode === "erase") { run(() => saveElements([], [...completed.erased.values()])); return; }
   if (completed.mode === "marquee" || completed.mode === "pan") return;
+  if (completed.mode === "create") {
+    const element = [...completed.previews.values()][0]!;
+    selected = new Set([element.id]); setTool("select");
+    run(async () => { await saveElements([element]); updateInspector(); beginInlineEdit(element.id); }); return;
+  }
   const changes = [...completed.previews.values()].filter((element) => !sameContent(completed.originals.get(element.id) ?? null, element));
   if (!changes.length) return;
   if (completed.mode === "draw" && changes[0]?.kind !== "stroke") setTool("select");
   run(() => saveElements(changes));
 });
-function cancelGesture() {
+function cancelGesture(release = true) {
   lastObjectTap = null;
   const active = gesture; gesture = null;
-  if (active && canvas.hasPointerCapture(active.pointerId)) canvas.releasePointerCapture(active.pointerId);
+  if (release && active) releasePointer(active.pointerId);
   if (active?.mode === "marquee") selected = active.baseSelection;
   render(); updateInspector();
 }
-canvas.addEventListener("pointercancel", cancelGesture);
-canvas.addEventListener("lostpointercapture", () => { if (gesture) cancelGesture(); });
+function endCancelledPointer(event: PointerEvent) {
+  input.end(event.pointerId, event.timeStamp);
+  if (gesture?.pointerId === event.pointerId) cancelGesture();
+  if (navigation?.ids.includes(event.pointerId)) rebaseNavigation();
+  releasePointer(event.pointerId);
+}
+canvas.addEventListener("pointercancel", endCancelledPointer);
+canvas.addEventListener("lostpointercapture", endCancelledPointer);
 canvas.addEventListener("dblclick", (event) => {
-  if (tool !== "select" || event.button !== 0 || inlineEdit) return;
+  if (presentation || input.navigating || tool !== "select" || event.button !== 0 || inlineEdit) return;
   // Pointer gestures redraw SVG nodes, so the double-click may target the canvas itself.
   const id = (event.target instanceof Element ? event.target.closest("[data-id]")?.getAttribute("data-id") : null) ??
     targetAt(screenPoint(event), 0)?.id;
@@ -1130,6 +1271,12 @@ el("png-export").addEventListener("click", () => run(async () => {
 document.addEventListener("keydown", (event) => {
   const input = event.target instanceof HTMLElement && (event.target.matches("input, textarea, select") || event.target.isContentEditable);
   if (input || document.querySelector("dialog[open]") || !user || !currentBoard) return;
+  if (presentation) {
+    if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(event.key)) { event.preventDefault(); stepPresentation(1); }
+    else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) { event.preventDefault(); stepPresentation(-1); }
+    else if (event.key === "Escape") { event.preventDefault(); leavePresentation(); }
+    return;
+  }
   if (event.code === "Space") { space = true; event.preventDefault(); return; }
   if (event.ctrlKey || event.metaKey) {
     const key = event.key.toLowerCase();
@@ -1150,9 +1297,10 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); run(deleteSelected); }
 });
 document.addEventListener("keyup", (event) => { if (event.code === "Space") space = false; });
-window.addEventListener("blur", () => { space = false; cancelGesture(); });
+window.addEventListener("blur", () => { space = false; clearPointers(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) clearPointers(); });
 window.addEventListener("beforeunload", (event) => { if (busy || inspectorDirty || inlineEdit || el<HTMLTextAreaElement>("comment-text").value.trim()) event.preventDefault(); });
-new ResizeObserver(scheduleRender).observe(el("canvas-area"));
+new ResizeObserver(() => { if (presentation) showPresentationFrame(); else scheduleRender(); }).observe(el("canvas-area"));
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool]")) button.addEventListener("click", () => setTool(button.dataset.tool as Tool));
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-close]")) button.addEventListener("click", () => el<HTMLDialogElement>(button.dataset.close!).close());
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-layout]")) button.addEventListener("click", () => run(() => layoutSelection(button.dataset.layout!)));
