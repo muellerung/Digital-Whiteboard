@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: uniboard-demo
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev --ignore-scripts --no-audit --no-fund && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/status
+    envVars:
+      - key: NODE_VERSION
+        value: 24.11.1
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /tmp/uniboard-data

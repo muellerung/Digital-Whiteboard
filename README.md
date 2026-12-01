@@ -1,0 +1,424 @@
+# UniBoard 2.0
+
+Ein eigenstaendiges Whiteboard fuer ein Uni-Projekt, lokal oder als Render-Demo.
+Miro-aehnliche Bedienlogik, aber eigene Oberflaeche und eigener Code. Keine
+Miro-Verbindung, keine Cloud-Anmeldung, keine externen Schriftarten, keine
+Telemetrie, keine automatischen Updates.
+
+## Direkt starten (Windows x64)
+
+Dieser Projektordner enthaelt eine portable, pruefsummenverifizierte
+Node.js-Laufzeit **24.11.1** unter `.runtime\node-v24.11.1-win-x64`.
+Es wird nichts systemweit installiert. Der fertige Build liegt unter `dist`.
+
+1. `Start.cmd` doppelklicken oder in PowerShell `.\Start.ps1` ausfuehren.
+2. `http://127.0.0.1:4310` im Browser oeffnen.
+3. Den einmaligen Einrichtungsschluessel aus der Serverkonsole in die
+   Einrichtungsmaske kopieren und das erste Administratorkonto anlegen.
+   Die Adresse funktioniert nur, solange der Server laeuft. Bei manuellem
+   Start das Konsolenfenster offen lassen; Schliessen beendet den Server.
+4. Unter **Konto anlegen** persoenliche Konten fuer die Gruppe erstellen.
+   Benutzernamen: 3-40 Zeichen (`a-z`, `0-9`, `.`, `_`, `-`);
+   Passwoerter: 12-200 Zeichen.
+5. Ein Board erstellen und gemeinsam bearbeiten.
+
+Wird die Einrichtung nicht abgeschlossen, erzeugt ein Serverneustart einen
+neuen Schluessel. Nach der Einrichtung ist dieser Weg gesperrt. Es gibt keine
+oeffentliche Selbstregistrierung. Zugangsdaten nicht fuer andere Dienste
+wiederverwenden. Bei einer PowerShell-Sperre die Hochschul-IT nach der
+zulaessigen Ausfuehrung lokaler Skripte fragen; Richtlinien nicht umgehen.
+
+## Im lokalen Netz zusammenarbeiten
+
+```powershell
+.\Start.ps1 -Lan
+```
+
+Auf anderen Rechnern `http://<LAN-IP-des-Servers>:4310` aufrufen. Die passende
+IPv4-Adresse findet ihr mit `Get-NetIPConfiguration`. `0.0.0.0` ist eine
+Bindeadresse, keine Browseradresse. Server muss waehrend der Zusammenarbeit
+laufen. Beim normalen Start wird nur `127.0.0.1` gebunden.
+
+**HTTP verschluesselt weder Passwoerter noch Boardinhalte.** Unverschluesselten
+LAN-Modus nur fuer Demonstrationen in einem isolierten, vertrauenswuerdigen
+Netz mit Testpasswoertern verwenden. Fuer regulaere LAN-Nutzung ein von den
+Clients vertrautes Zertifikat der Hochschul-/lokalen CA und einen dazu
+passenden Hostnamen verwenden:
+
+```powershell
+.\Start.ps1 -Lan -TlsKey 'C:\Zertifikate\uniboard.key' -TlsCert 'C:\Zertifikate\uniboard.pem'
+```
+
+Dann `https://<Hostname-im-Zertifikat>:4310` aufrufen. Es gibt keine externen
+Zertifikatsdienste in der Anwendung; Beschaffung und Vertrauensstellung sind
+Aufgaben der lokalen IT. Keine Zertifikatswarnungen ignorieren. Eine Firewall-
+Freigabe auf das private/benoetigte Subnetz und den gewaehlten TCP-Port
+beschraenken. Keine Router-Portfreigabe oder direkte Internetfreigabe dieses
+lokalen Starts. Fuer die gehostete Demo siehe den Render-Abschnitt.
+
+Ein anderer Port ist mit `-Port 4320` moeglich. Genau **einen Serverprozess pro
+Datenverzeichnis** starten. Das Datenverzeichnis muss lokal auf dem Server
+liegen, nicht auf einem Netzlaufwerk oder in einem aktiv synchronisierten
+OneDrive-Ordner. Der Windows-Starter speichert neue Datenbanken deshalb
+standardmaessig unter `%LOCALAPPDATA%\UniBoard\data`. Eine bereits vorhandene
+Projekt-Datenbank unter `data\uniboard.sqlite` wird weiterhin verwendet,
+damit bestehende Daten nicht verschwinden. Solche Datenbanken vor dauerhaftem
+Betrieb ausserhalb von OneDrive ablegen. Ein explizites `DATA_DIR` hat Vorrang:
+
+```powershell
+$env:DATA_DIR = 'C:\UniBoard-Daten'
+.\Start.ps1 -Lan
+```
+
+Alle angemeldeten Konten koennen **alle** Boards lesen und bearbeiten.
+Es gibt keine privaten Boards oder fein abgestuften Boardrechte.
+Nur Administratoren koennen weitere Konten erstellen. Sitzungen laufen nach
+12 Stunden ab. Passwoerter sind mit zufaelligem Salt und scrypt gehasht;
+Sitzungstoken werden serverseitig nur gehasht gespeichert, Cookies sind
+HttpOnly und SameSite=Strict (bei HTTPS auch Secure). Es gibt Ratenlimits fuer
+Anmeldung und Kontoanlage, aber keine produktionsreife Benutzerverwaltung,
+Passwortwiederherstellung oder Kontoloeschung in dieser Basisversion.
+
+## Kostenlose Website-Demo auf Render
+
+**Nur fuer Tests mit unkritischen Inhalten, nicht fuer verlaessliche
+Datenspeicherung oder produktiven Internetbetrieb.** Die kostenlose Instanz
+hat keine persistente Disk. Konten, Sitzungen und Boards gehen bei
+Neustarts, Deployments oder dem Ruhemodus verloren. Render versetzt kostenlose
+Webdienste nach Inaktivitaet in den Ruhemodus; der naechste Aufruf kann dauern.
+Wichtige Boards vorab als JSON exportieren und spaeter wieder importieren.
+Siehe [Render Free](https://render.com/docs/free).
+
+### 1. Anwendung zu GitHub hochladen
+
+In das private Repository `muellerung/Digital-Whiteboard` gehoert der
+**Inhalt dieses UniBoard-Ordners**, nicht nur ein Board-JSON:
+
+- Ordner `src`, `public` und `tests`
+- `package.json`, `package-lock.json`, `tsconfig.json`
+- `render.yaml`, `.gitignore` und `README.md`
+- Optional die Windows-Starter und `Entwickeln.ps1` fuer lokale Nutzung
+
+`package.json` und `render.yaml` muessen direkt im Repository-Hauptverzeichnis
+liegen. Im GitHub-Upload die benoetigten Ordner und Dateien auswaehlen und
+mit **Commit changes** speichern. Versteckte Dateien wie `.gitignore` bei
+Bedarf separat ueber **Add file > Create new file** anlegen.
+
+**Nicht hochladen:** `node_modules`, `dist`, `.runtime`, `data`, `backups`,
+SQLite-Dateien, private Schluessel, Zugangsdaten oder persoenliche Exporte.
+Beim Browser-Upload wird `.gitignore` nicht als Schutz angewendet.
+Board-JSON erst nach dem Deployment in der Website importieren.
+Nur Inhalte hochladen, fuer die eine Freigabe zur externen Speicherung besteht.
+
+### 2. Render verbinden und starten
+
+1. Im Render-Dashboard **New > Blueprint** waehlen.
+2. GitHub verbinden und Render Zugriff auf **nur dieses private Repository**
+   geben. Danach `Digital-Whiteboard` auswaehlen.
+3. Die Konfiguration aus `render.yaml` pruefen: ein **Free Web Service**,
+   keine kostenpflichtige Disk oder Datenbank. Dann bereitstellen.
+4. Falls stattdessen manuell **New > Web Service** verwendet wird:
+   Runtime **Node**, Root Directory leer, Build Command
+   `npm ci --include=dev --ignore-scripts --no-audit --no-fund && npm run build`,
+   Start Command `npm start`, Instance Type **Free**, Health Check
+   `/api/status`. Umgebungsvariablen `NODE_VERSION=24.11.1`,
+   `HOST=0.0.0.0`, `DATA_DIR=/tmp/uniboard-data` setzen.
+   `PORT` vergibt Render selbst.
+5. Nach erfolgreichem Deployment die angebotene `https://...onrender.com`-URL
+   oeffnen. Den **Einrichtungsschluessel** aus den Render-Logs in die Website
+   kopieren, das erste Administratorkonto anlegen und weitere Konten erstellen.
+   Den Schluessel nicht teilen oder ins Repository schreiben.
+6. In der Website ueber **Import** den vorhandenen UniBoard-JSON-Export
+   auswaehlen. Er wird als neues Board angelegt.
+
+Das private GitHub-Repository macht die Website **nicht privat**: Die
+Anmeldeseite ist oeffentlich erreichbar. Boardinhalte erfordern eine Anmeldung;
+alle angelegten Konten koennen alle Boards sehen und bearbeiten.
+Das Anmeldelimit kann hinter dem Render-Proxy mehrere Personen gemeinsam
+betreffen. Bei HTTP 429 die angezeigte Wartezeit abwarten.
+
+### HTTPS und Betrieb
+
+Render terminiert HTTPS vor dem Node-Server. Der Server verwendet
+`RENDER_EXTERNAL_URL` als festen erwarteten Browser-Ursprung und setzt
+`Secure`-Sitzungscookies, obwohl die interne Verbindung HTTP ist.
+Weitergeleitete Protokoll-/Host-Header werden dafuer nicht vertraut.
+`PUBLIC_ORIGIN` kann fuer eine eigene Domain explizit gesetzt werden,
+beispielsweise `https://board.example.org` (ohne abschliessenden Schraegstrich).
+Der oeffentliche Zugriff muss ueber diesen HTTPS-Proxy erfolgen; keine direkte
+Freigabe des internen HTTP-Ports. Lokal ohne diese Variablen bleibt der
+HTTP-/TLS-Betrieb unveraendert. Genau eine Serverinstanz verwenden.
+
+Fuer spaeteren dauerhaften Betrieb waeren ein kostenpflichtiger Dienst mit
+persistenter Disk, ein `DATA_DIR` unter deren Mount-Pfad, regelmaessige
+Datensicherungen sowie eine gesonderte Betriebs-/Sicherheitspruefung noetig.
+Die Demo-Konfiguration legt nichts davon an.
+
+## Funktionen und Bedienung
+
+| Aktion | Bedienung |
+|---|---|
+| Auswahl | `V`, Objekt anklicken |
+| Mehrfachauswahl | Umschalt + Klick oder Auswahlrechteck auf leerer Flaeche; Alt + Ziehen auch ueber Rahmen |
+| Ansicht verschieben | Rechte oder mittlere Maustaste gedrueckt halten und ziehen; alternativ Leertaste + ziehen (in jedem Werkzeug) |
+| Haftnotiz / Text | `N` / `T`, dann auf die Flaeche klicken |
+| Rechteck / Ellipse / Pfeil | `S` / `O` / `L`, dann aufziehen |
+| Freihand schreiben/zeichnen | `P`, linke Maustaste oder Stift gedrueckt halten; fuenf Farbvorgaben, freie Farbwahl und drei Strichstaerken (2/4/8 px) |
+| Radierer | `E`, ueber Striche ziehen; entfernt ganze Freihandstriche |
+| Rahmen | `F`, Bereich aufziehen; Namen im Seitenfeld aendern |
+| Text bearbeiten | Doppelklick direkt in Notiz/Text/Form; Verlassen oder Strg+Enter speichert, Esc verwirft. Rahmen und alternative Eingabe weiterhin im Seitenfeld |
+| Objekt verschieben | Im Auswahlmodus ziehen |
+| Groesse aendern | Eckpunkt des ausgewaehlten Objekts ziehen |
+| Farbe | Im rechten Seitenfeld waehlen |
+| Loeschen | `Entf`, Ruecktaste oder Loeschwerkzeug |
+| Zoom | Mausrad/Trackpad oder `+` / `-` unten rechts |
+| Alle Inhalte anzeigen | Schaltflaeche unten rechts |
+| Export | Aktuelles Board als versioniertes UniBoard-JSON herunterladen |
+| Import | UniBoard-JSON als **neues** Board importieren |
+| Rueckgaengig / Wiederholen | `Strg+Z` / `Strg+Umschalt+Z` oder `Strg+Y` |
+| Kopieren / Einfuegen / Duplizieren | `Strg+C` / `Strg+V` / `Strg+D` (interne Objektzwischenablage dieses Tabs) |
+| Gruppieren / Aufheben | `Strg+G` / `Strg+Umschalt+G` |
+| Ausrichten / Verteilen | Links unter **Auswahl und Anordnung** |
+| Raster | Dort **Am Raster einrasten** aktivieren; Rasterweite 24 Boardeinheiten |
+| Bilder | **Bild einfuegen**, lokale PNG-/JPEG-/WebP-Datei auswaehlen |
+| Kommentare | Ein einzelnes Objekt auswaehlen; Kommentar im rechten Seitenfeld absenden |
+| Mauszeiger anderer Teilnehmer | Werden mit Benutzernamen live auf demselben Board angezeigt |
+| PNG | **Als PNG exportieren**, ohne Auswahlrahmen oder Teilnehmerzeiger |
+| Timer | Links **Workshop-Timer** oeffnen, Minuten festlegen, Start/Pause/Zuruecksetzen |
+| Werkzeugleiste verschieben | Am gepunkteten Griff ziehen; fokussiert auch mit Pfeiltasten; Doppelklick auf den Griff setzt die Position zurueck |
+| Seitenleisten aus-/einblenden | Oben **Projekte** bzw. **Eigenschaften** |
+| Board-Suche | Links Text oder Objektart eingeben; Treffer anklicken, um ihn auszuwaehlen und anzuspringen |
+| Vorlagen | Links **Haftnotiz-Vorlagen**: Ideensammlung, Retrospektive oder Kanban in der aktuellen Ansicht einfuegen |
+| Sperren / Entsperren | Links **Auswahl und Anordnung**; gesperrte Objekte bleiben auswaehlbar und kommentierbar |
+| Ebenen | Dort **Nach vorne / Nach hinten**; Rahmen bleiben hinter anderen Inhalten |
+
+Tasten gelten ausserhalb von Eingabefeldern. Unter macOS wird auch Cmd statt
+Strg unterstuetzt. Alle Befehle gibt es auch als Schaltflaechen.
+Werkzeugleistenposition und ein-/ausgeblendete Seitenleisten gelten fuer den
+aktuellen Tab bis zum Neuladen. Das Handwerkzeug wurde durch direktes
+Verschieben mit der rechten/mittleren Maustaste oder Leertaste ersetzt.
+Fuer Touchgeraete mit Bildschirmtastatur bleiben die Texteingabe und der
+Uebernehmen-Knopf im Eigenschaftenfenster als Alternative erhalten.
+
+Sperren schuetzt vor versehentlicher Bearbeitung und wird serverseitig fuer
+direkte Objektaktionen geprueft: Eine Aktion mit gesperrten Objekten wird
+vollstaendig abgelehnt. Jede angemeldete Person darf explizit entsperren;
+dies ist kein Berechtigungssystem. Gruppen werden gemeinsam gesperrt.
+Rahmen-/Gruppenbewegungen mit gesperrten Mitgliedern muessen zuerst
+entsperrt werden. Angedockte Pfeile folgen ihren Zielen auch gesperrt.
+Kopien gesperrter Objekte sind entsperrt. Vorlagen, Ebenen und Sperren sind
+Teil des Objektverlaufs und werden live synchronisiert.
+
+### Zeichnen, Rahmen und Verbindungen
+
+Freihand basiert auf Pointer Events und funktioniert mit Maus und
+browserseitig unterstuetztem Stift. Kurven werden als skalierbare Punktfolgen
+gespeichert, nicht als Screenshots. Einzelne Punkte sind ebenfalls moeglich.
+Farbe und Strichstaerke werden fuer neue Striche eingestellt. Der Radierer
+entfernt **ganze Striche**, nicht einzelne Pixel. Eine Radiergeste ist ein
+gemeinsamer, rueckgaengig machbarer Schritt. Druckempfindlichkeit,
+Handschrifterkennung und automatische Handballenerkennung sind nicht enthalten.
+
+Rahmen liegen hinter den Inhalten. Beim Verschieben eines Rahmens werden
+vollstaendig enthaltene Objekte und ihre Gruppen mitgenommen; beim Aendern
+der Rahmengroesse werden Inhalte nicht skaliert. Links lassen sich Rahmen
+direkt anspringen. Gruppen sind flach, nicht beliebig verschachtelt.
+
+Pfeile docken beim Aufziehen an eine der vier Seiten einer Form, eines Bildes
+oder Rahmens an. Bewegen/Groessenaendern des Ziels aktualisiert die
+Verbindung. Beim Loeschen eines Ziels bleibt der Pfeil an seiner letzten
+Position stehen. Rueckgaengig kann Ziel und Andockung gemeinsam wiederherstellen.
+Einzeln verschobene Pfeile werden von ihren bisherigen Zielen geloest.
+
+Ausrichten/Verteilen behandelt Gruppen und ausgewaehlte Rahmen als Einheiten.
+Fuer Ausrichten sind zwei, fuer gleichmaessiges Verteilen drei unabhaengige
+Einheiten noetig. Ueberlappende Rahmen-/Gruppen-Einheiten werden nicht
+stillschweigend verzogen, sondern mit einer Meldung abgelehnt.
+
+### Verlauf und Zusammenarbeit
+
+Rueckgaengig betrifft **eigene Objektaktionen in diesem Tab**, einschliesslich
+Zeichnen, Radieren, Loeschen, Gruppen und Mehrfachverschieben. Bis zu 100
+Schritte und ca. 16 MiB Verlauf bleiben erhalten; sehr grosse Aktionen koennen
+dieses Limit ueberschreiten (mit Hinweis). Boardwechsel und Neuladen leeren
+den Verlauf. Kommentare und Timer haben keinen Objekt-Rueckgaengig-Verlauf.
+Fremde Aenderungen an beteiligten Objekten blockieren einen veralteten
+Rueckgaengig-Schritt, statt sie zu ueberschreiben.
+
+Gruppenaktionen werden serverseitig **atomar** ausgefuehrt: Entweder werden
+alle beteiligten Objekte gespeichert oder bei einem Konflikt keines davon.
+Live-Mauszeiger sind fluechtige Anwesenheitsdaten, keine gespeicherten
+Bewegungsprotokolle. Inaktive Zeiger verschwinden nach etwa 15-20 Sekunden.
+Der Timer wird pro Board lokal auf dem Server gespeichert und zwischen den
+Clients synchronisiert. Die Anzeige gleicht ihre Uhr mit dem Server ab.
+Alle Projektmitglieder duerfen den Timer bedienen; konkurrierende Aktionen
+erzeugen einen Konflikthinweis.
+
+### Bilder, Kommentare und Export
+
+Bilder werden ausschliesslich vom eigenen Rechner geladen, im Browser
+verkleinert (laengste Seite maximal 1200 Pixel) und als PNG neu kodiert.
+Maximal 10 MiB Quelldatei und 40 Megapixel; eingebettetes PNG maximal 1 MiB.
+Bei Bedarf wird weiter verkleinert. Keine externen Bild-URLs oder SVG-Uploads.
+Bilder werden in SQLite und im JSON-Export eingebettet, es gibt keine
+externen Asset-Server.
+
+Kommentare sind einfache Textkommentare an einem Objekt. Autor und Zeitpunkt
+werden vom Server vergeben. Eigene Kommentare bzw. als Administrator alle
+Kommentare koennen geloescht werden. Kommentare geloeschter Objekte bleiben
+fuer eine moegliche Wiederherstellung erhalten. Importierte Kommentare sind
+als Import markiert und geben sich nicht als authentifizierte Autoren aus.
+
+JSON-Export verwendet Formatversion 2; alte Version-1-Dateien bleiben
+importierbar. Sperren und Ebenenpositionen sind optionale Objektfelder;
+aeltere Version-2-Anwendungen erhalten diese neuen Felder beim Import
+nicht. Deshalb alle Teilnehmer auf denselben aktuellen Stand bringen.
+Version 1 der Anwendung kann neue Version-2-Exporte nicht
+oeffnen. PNG-Export beinhaltet das gesamte Board einschliesslich Zeichnungen,
+Rahmen und Bildern, nicht die Kommentar-Seitenfelder. Grosse Boards werden
+auf maximal 8192 Pixel Kantenlaenge und 16 Megapixel herunterskaliert.
+
+Verschieben/Groessenaendern wird beim Loslassen gespeichert. Textaenderungen
+im direkten Editor werden beim Verlassen oder mit Strg+Enter gespeichert,
+im Eigenschaftenfenster weiterhin mit **Uebernehmen**. Bei einem Konflikt
+oder Verbindungsfehler bleibt der direkte Textentwurf erhalten; zum
+Uebertragen den Entwurf kopieren, mit Esc schliessen und nach Pruefung des
+aktuellen Serverstands erneut bearbeiten. Ein Verbindungsfehler wird
+angezeigt; nicht bestaetigte Aenderungen gelten als **nicht gespeichert**.
+Auch Freihandstriche werden beim Loslassen gespeichert. Es gibt keine
+Offline-Warteschlange. Verbindet sich der Browser erneut,
+laedt er den Serverstand. Vor Schliessen auf den Speicherstatus achten.
+
+Mehrere Personen koennen unterschiedliche Objekte gleichzeitig bearbeiten.
+Bei gleichzeitiger Aenderung desselben Objekts gewinnt die erste gespeicherte
+Version; die zweite Anfrage erhaelt einen sichtbaren Konflikt, statt die
+erste still zu ueberschreiben. Bei Textentwuerfen kann nach Vergleich mit
+dem aktuellen Servertext bewusst erneut gespeichert werden.
+
+Bewusste Grenzen: maximal 200 Boards, 2000 sichtbare Objekte je Board,
+2000 Zeichen je Objekt/Kommentar, 4096 Punkte je Strich, 500 Kommentare je
+Board (einschliesslich erhaltener Kommentare geloeschter Objekte),
+100 Live-Verbindungen insgesamt / 8 je Konto. JSON-Import maximal 32 MiB.
+Der Server begrenzt auch die Gesamtdatenmenge pro Board so, dass sein
+formatierter JSON-Export wieder importiert werden kann. Sehr umfangreiche
+Bilder-/Zeichensammlungen auf mehrere Boards aufteilen.
+Geloeschte Objekt-IDs und Versionsnummern bleiben als Tombstones erhalten.
+Nur explizite, versionsgepruefte Wiederherstellungen koennen sie reaktivieren.
+Regelmaessig exportieren! Nicht enthalten: Abstimmungen, private Boards,
+Versionsarchiv, PDF-Export und Miro-Dateiimporte.
+
+## Upgrade von Version 1
+
+Vor dem Upgrade den Server beenden und das **gesamte Datenverzeichnis**
+sichern (beim Windows-Starter normalerweise `%LOCALAPPDATA%\UniBoard\data`).
+Die Anwendung uebernimmt vorhandene Konten, Sitzungen und Boards. Beim
+ersten Start von Version 2 werden transaktional zusaetzliche Tabellen fuer
+Kommentare/Timer erstellt und die Schemaversion auf 2 gesetzt.
+Anschliessend die Browser mit Strg+F5 neu laden.
+
+Ein Rueckwechsel auf die alte Anwendung erfordert auch die Wiederherstellung
+der zugehoerigen Version-1-Datensicherung. Niemals eine neuere Datenbank
+einfach mit einer aelteren Anwendung oeffnen oder die Schemaversion von Hand
+zuruecksetzen. Es werden weiterhin keine automatischen Updates ausgefuehrt.
+
+## Programmierumgebung und Aufbau
+
+Empfehlung: **Visual Studio Code**, TypeScript und die mitgelieferte
+Node.js-Laufzeit. VS Code ist nur zum Entwickeln noetig, nicht zum Betrieb.
+
+```text
+src\model.ts          Gemeinsames Datenmodell und Eingabevalidierung
+src\geometry.ts       Andockpunkte, Rahmengeometrie und Strich-Treffertests
+src\server.ts         HTTP(S), Konten, Sitzungen, SQLite, Live-Ereignisse
+src\client.ts         SVG-Whiteboard, Werkzeuge, Navigation, lokale API
+public\index.html    Oberflaeche ohne externe Ressourcen
+public\styles.css    Eigenes responsives Design
+tests\server.test.mjs Automatisierte Integrationstests
+dist\                Gebauter Server und Browsercode
+data\                Datenbank bei direktem Node-Start oder aelteren Installationen
+.runtime\            Portable Laufzeit und versionierte Werkzeugarchive
+```
+
+Der Browser laedt HTML/CSS/JavaScript nur vom eigenen Server.
+Schreibvorgaenge laufen ueber eine authentifizierte JSON-API.
+**Server-Sent Events (SSE)** verteilen bestaetigte Aenderungen an die anderen
+Browser; nach Unterbrechung wird der aktuelle Stand neu geladen.
+SQLite speichert Konten, Boards und Objekte lokal und transaktional.
+Objektversionen verhindern unbeabsichtigtes Ueberschreiben.
+Es werden keine Pakete zur Laufzeit benoetigt: nur die Node.js-Standardbibliothek.
+Bewusst kein schweres UI-Framework oder externer Whiteboard-/Cloud-SDK.
+
+Build und Tests:
+
+```powershell
+.\Entwickeln.ps1
+.\Entwickeln.ps1 -Test
+```
+
+Werkzeuge sind fest versioniert: TypeScript 5.9.3, `@types/node` 24.10.1,
+`undici-types` 7.16.0. `package-lock.json` verwendet offizielle npm-URLs mit
+festen Versionen und Integritaetspruefsummen, damit auch Render bauen kann.
+Lokal sind die geprueften npm-Archive weiterhin in `.runtime\packages`
+archiviert. `Entwickeln.ps1` laedt diese bei fehlenden Werkzeugen zuerst
+in den npm-Cache und stellt die Abhaengigkeiten dann offline wieder her.
+Fuer einen frischen Online-Checkout: `npm ci --include=dev --ignore-scripts`,
+danach `npm run build` bzw. `npm test`. Keine `latest`-Abfrage
+oder Downloads beim Start. Node.js 24.11.1 wurde gegen die offizielle
+SHA-256-Datei geprueft. Die Entwicklung verwendet bewusst eine bekannte,
+passende TypeScript-Version statt wechselnder Major-Versionen.
+
+## Offline wiederherstellen und langfristig archivieren
+
+1. Server beenden (Strg+C).
+2. Den **gesamten** Projektordner einschliesslich versteckter `.runtime`,
+   `dist`, `public`, `package-lock.json` und dem Datenverzeichnis sichern.
+   Beim Windows-Starter zusaetzlich `%LOCALAPPDATA%\UniBoard\data` sichern,
+   beziehungsweise das abweichend konfigurierte `DATA_DIR`.
+3. Den unveraenderten Ordner auf einem kompatiblen Windows-x64-System
+   wiederherstellen und `Start.cmd` ausfuehren. Ein Build oder npm ist
+   fuer den normalen Betrieb nicht erforderlich.
+4. Falls `node_modules` fehlt und neu gebaut werden soll, stellt
+   `Entwickeln.ps1` die Werkzeuge aus den lokalen Archiven offline wieder her.
+5. Zusaetzlich regelmaessig Boards per JSON exportieren. JSON enthaelt keine
+   Konten/Sitzungen und ersetzt keine Datenbanksicherung.
+
+SQLite im WAL-Modus niemals durch Kopieren nur der Hauptdatei waehrend des
+Betriebs sichern. Nach sauberem Serverstopp das ganze Datenverzeichnis
+sichern. Backups enthalten sensible Konten-/Boarddaten und sind zu schuetzen.
+Die Anwendung startet bei einer anderen Datenbankschemaversion nicht
+stillschweigend mit leeren Daten.
+
+**Eine Garantie "funktioniert fuer immer" ist technisch nicht moeglich.**
+Feste Versionen verhindern Produktveraenderungen, nicht Hardwaredefekte,
+Browseraenderungen, Zertifikatsablauf oder neu entdeckte Sicherheitsluecken.
+Fuer moeglichst reproduzierbare Vorfuehrungen zusaetzlich eine komplette
+Windows-/Linux-VM mit kompatiblem Browser archivieren (Lizenzen beachten)
+und die Wiederherstellung regelmaessig testen. Das mitgelieferte Laufzeitpaket
+ist fuer Windows x64; andere Systeme benoetigen die passende archivierte
+Node.js-Laufzeit. Ungepatchte Software nur isoliert betreiben. Diese
+Projektbasis ist kein gepruefter Ersatz fuer eine produktionsreife Plattform.
+
+## Durchgefuehrte Pruefungen
+
+- TypeScript-Build und acht automatisierte Integrationstests erfolgreich:
+  Einrichtung/Anmeldung/Rollen, Speicherung nach Neustart, Objektkonflikte,
+  Live-Verteilung/Abmeldung, Eingabe- und Ursprungspruefung sowie maximaler Import,
+  Migration von Schema 1, atomare Mehrfachaktionen, Andockung/Wiederherstellung,
+  eingebettete Bilder, Kommentarrechte, Import-Autoren, Timer und Anwesenheit.
+- Browserpruefung: Freihand mit Maus, Radieren, Rueckgaengig/Wiederholen,
+  Mehrfachauswahl, Gruppieren/Aufheben, Kopieren/Einfuegen/Duplizieren,
+  Rahmen samt Inhaltsverschiebung, angedockte Pfeile, Kommentare, Timer,
+  Ausrichten/Verteilen und Raster. Ausserdem Text, Verschieben, Groessenaendern,
+  Zoom, Loeschen, Synchronisierung zwischen zwei Ansichten, bewusste Aufloesung
+  eines Textkonflikts und Fehlermeldung bei simuliertem Verbindungsabbruch.
+- JSON-Exportinhalt und Import ueber die Oberflaeche geprueft.
+  PNG-Erzeugung einschliesslich Pixelpruefung eines eingebetteten Bildes geprueft.
+  Der native Download-Speicherdialog konnte im integrierten Testbrowser nicht
+  automatisiert bestaetigt werden.
+- Offline-Paketwiederherstellung mit leerem npm-Cache erfolgreich.
+
+Noch vor Ort pruefen: physischer Tablet-Stift, echte Verbindung zwischen zwei LAN-Rechnern,
+Firewallregeln und gegebenenfalls das lokal ausgestellte TLS-Zertifikat.
+Node.js 24.11.1 meldet fuer sein eingebautes SQLite-Modul eine
+`ExperimentalWarning`. Diese Meldung ist in der fixierten Laufzeit erwartet
+und kein Speicherfehler.
