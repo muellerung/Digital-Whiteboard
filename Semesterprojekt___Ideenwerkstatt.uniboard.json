@@ -1,0 +1,62 @@
+{
+  "format": "uniboard",
+  "version": 1,
+  "name": "Semesterprojekt · Ideenwerkstatt",
+  "elements": [
+    {
+      "id": "eb9f81cd-1d4e-4aa3-a063-993a76580c4f",
+      "kind": "sticky",
+      "x": -119.99993896484375,
+      "y": -19.999969482421875,
+      "w": 200,
+      "h": 170,
+      "text": "Mein noch nicht gespeicherter Entwurf",
+      "color": "#fff0a6",
+      "version": 5
+    },
+    {
+      "id": "35fcb242-062a-4e9e-be4a-f4d3671b08bc",
+      "kind": "rectangle",
+      "x": 177.5,
+      "y": 21.666697184244782,
+      "w": 220,
+      "h": 139.99996948242188,
+      "text": "Nächster Schritt",
+      "color": "#fff0a6",
+      "version": 3
+    },
+    {
+      "id": "58d0bad9-da77-4b4b-b7f6-8f1b5e3d6cc2",
+      "kind": "ellipse",
+      "x": -100,
+      "y": 230,
+      "w": 200,
+      "h": 130,
+      "text": "",
+      "color": "#fff0a6",
+      "version": 1
+    },
+    {
+      "id": "ad562c7a-0061-406b-81cf-e6fcbd63a37b",
+      "kind": "arrow",
+      "x": 90,
+      "y": 50,
+      "w": 90,
+      "h": 0,
+      "text": "",
+      "color": "#fff0a6",
+      "version": 1
+    },
+    {
+      "id": "b1de87c9-4737-4fe1-b2db-478b937afafd",
+      "kind": "text",
+      "x": -119.99993896484375,
+      "y": -139.99996948242188,
+      "w": 280,
+      "h": 100,
+      "text": "Unser Projekt: gemeinsam denken",
+      "color": "#ffffff",
+      "version": 2
+    }
+  ]
+}
