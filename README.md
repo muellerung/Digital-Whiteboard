@@ -220,31 +220,33 @@ Die Demo-Konfiguration legt nichts davon an.
 | Aktion | Bedienung |
 |---|---|
 | Auswahl | `V`, Objekt anklicken |
-| Mehrfachauswahl | Umschalt + Klick oder Auswahlrechteck auf leerer Flaeche; Alt + Ziehen auch ueber Rahmen |
+| Mehrfachauswahl | Umschalt + Klick, Auswahlrechteck oder freihandige Polygonauswahl mit dem Lasso-Werkzeug |
 | Ansicht verschieben | Rechte oder mittlere Maustaste gedrueckt halten und ziehen; alternativ Leertaste + ziehen (in jedem Werkzeug) |
 | Touch-Navigation | Zwei Finger ziehen: Ansicht verschieben; Abstand aendern: am gemeinsamen Mittelpunkt zoomen. Kein Werkzeugwechsel erforderlich |
 | Touch-Zeichnen | Ohne erkannten Stift zeichnet ein Finger im Stiftwerkzeug; nach erkannter Stifteingabe navigieren nur zwei Finger |
 | Haftnotiz / Text | `N` / `T`, dann auf die Flaeche klicken |
 | Rechteck / Ellipse / Pfeil | `S` / `O` / `L`, dann aufziehen |
-| Freihand schreiben/zeichnen | `P`, linke Maustaste oder Stift gedrueckt halten; fuenf Farbvorgaben, freie Farbwahl und drei Strichstaerken (2/4/8 px) |
-| Radierer | `E`, ueber Striche ziehen; entfernt ganze Freihandstriche |
-| Rahmen | `F`, Bereich aufziehen; Namen im Seitenfeld aendern |
-| Text bearbeiten | Doppelklick direkt in Notiz/Text/Form; Verlassen oder Strg+Enter speichert, Esc verwirft. Rahmen und alternative Eingabe weiterhin im Seitenfeld |
+| Freihand schreiben/zeichnen | `P`; Punktcursor, drei direkt anklickbare Staerken (2/4/8 px) und eigene Staerke per Schieberegler (1-40 px); bei 100 % entspricht ein Board-Pixel einem Bildschirm-Pixel |
+| Radierer | Strichradierer (`E`) fuer ganze Striche oder Punktradierer fuer beruehrte Strichteile; beide mit drei Groessen (10/24/48 px Durchmesser) |
+| Rahmen | `F`, Bereich aufziehen; Namen direkt per Doppelklick bearbeiten |
+| Text bearbeiten | Notiz per Klick, Text/Form/Rahmentitel per Doppelklick; Verlassen oder Strg+Enter speichert, Esc verwirft |
+| Textformat | Kleine Zeile ueber dem Objekt: Arial, Schriftgroesse, Fett, Kursiv und Farbe. Markierter Text wird separat formatiert; ohne Markierung oder bei kompletter Markierung gilt das Format fuer das ganze Objekt |
+| Notiztext | Platzhalter XXX; automatische Anpassung an die Notizgroesse, feste Schriftgroesse oder Rueckkehr zu Auto; vollstaendig auf einer Notiz gezeichnete Handschrift gehoert zur Notiz |
 | Objekt verschieben | Im Auswahlmodus ziehen |
-| Groesse aendern | Eckpunkt des ausgewaehlten Objekts ziehen |
-| Farbe | Im rechten Seitenfeld waehlen |
+| Groesse aendern | Einzelobjekt am Eckpunkt; mehrere ausgewaehlte/gruppierte Objekte gemeinsam proportional am aeusseren Eckpunkt skalieren |
+| Farbe | In der kleinen Objektzeile; alternativ im Eigenschaftenfenster fuer andere Objekte |
 | Loeschen | `Entf`, Ruecktaste oder Loeschwerkzeug |
-| Zoom | Mausrad/Trackpad oder `+` / `-` unten rechts |
-| Alle Inhalte anzeigen | Schaltflaeche unten rechts |
+| Zoom | Mausrad/Trackpad oder `+` / `-` unten links; Zoomleiste am Griff verschiebbar |
+| Alle Inhalte anzeigen | Schaltflaeche unten links |
 | Export | Aktuelles Board als versioniertes UniBoard-JSON herunterladen |
 | Import | UniBoard-JSON als **neues** Board importieren |
 | Rueckgaengig / Wiederholen | `Strg+Z` / `Strg+Umschalt+Z` oder `Strg+Y` |
 | Kopieren / Einfuegen / Duplizieren | `Strg+C` / `Strg+V` / `Strg+D` (interne Objektzwischenablage dieses Tabs) |
-| Gruppieren / Aufheben | `Strg+G` / `Strg+Umschalt+G` |
+| Gruppieren / Aufheben | `Strg+G` / `Strg+Umschalt+G`; Aufheben entfernt nur die aeussere Gruppe und erhaelt innere Gruppen (maximal 32 Ebenen) |
 | Ausrichten / Verteilen | Links unter **Auswahl und Anordnung** |
 | Raster | Dort **Am Raster einrasten** aktivieren; Rasterweite 24 Boardeinheiten |
-| Bilder | **Bild einfuegen**, lokale PNG-/JPEG-/WebP-Datei auswaehlen |
-| Kommentare | Ein einzelnes Objekt auswaehlen; Kommentar im rechten Seitenfeld absenden |
+| Bilder | **Bild einfuegen** oder Bild direkt mit Strg+V aus der Systemzwischenablage einfuegen |
+| Kommentare | Notizkommentare beim Ueberfahren sehen; ueber die Sprechblase einen Kommentar schreiben. Andere Objektkommentare weiterhin im Eigenschaftenfenster |
 | Mauszeiger anderer Teilnehmer | Werden mit Benutzernamen live auf demselben Board angezeigt |
 | PNG | **Als PNG exportieren**, ohne Auswahlrahmen oder Teilnehmerzeiger |
 | Timer | Links **Workshop-Timer** oeffnen, Minuten festlegen, Start/Pause/Zuruecksetzen |
@@ -253,8 +255,8 @@ Die Demo-Konfiguration legt nichts davon an.
 | Board-Suche | Links Text oder Objektart eingeben; Treffer anklicken, um ihn auszuwaehlen und anzuspringen |
 | Vorlagen | Links **Haftnotiz-Vorlagen**: Ideensammlung, Retrospektive oder Kanban in der aktuellen Ansicht einfuegen |
 | Sperren / Entsperren | Links **Auswahl und Anordnung**; gesperrte Objekte bleiben auswaehlbar und kommentierbar |
-| Ebenen | Dort **Nach vorne / Nach hinten**; Rahmen bleiben hinter anderen Inhalten |
-| Praesentieren | Oben **Praesentieren**; Rahmen in Erstellreihenfolge mit Pfeiltasten oder Vor/Zurueck zeigen. Ohne Rahmen wird das gesamte Board gezeigt |
+| Ebenen | Neue Objekte liegen ueber bestehenden. Bewegte Objekte werden nach vorne gesetzt; normale Rahmen nehmen nur vollstaendig enthaltene Objekte auf hoeheren Ebenen mit |
+| Praesentieren | Separate **Praesentationsrahmen** (16:9) aufziehen, Foliennummer in der Objektzeile aendern; **Praesentieren** zeigt nur ihren Ausschnitt in Nummernreihenfolge |
 | Vollbild | Optional im Praesentationsmodus. **Beenden** oder Esc stellt die vorherige Arbeitsansicht und Auswahl wieder her |
 
 Tasten gelten ausserhalb von Eingabefeldern. Unter macOS wird auch Cmd statt
@@ -262,8 +264,8 @@ Strg unterstuetzt. Alle Befehle gibt es auch als Schaltflaechen.
 Werkzeugleistenposition und ein-/ausgeblendete Seitenleisten gelten fuer den
 aktuellen Tab bis zum Neuladen. Das Handwerkzeug wurde durch direktes
 Verschieben mit der rechten/mittleren Maustaste oder Leertaste ersetzt.
-Fuer Touchgeraete mit Bildschirmtastatur bleiben die Texteingabe und der
-Uebernehmen-Knopf im Eigenschaftenfenster als Alternative erhalten.
+Notizen werden ausschliesslich direkt auf dem Board bearbeitet, ohne rechtes
+Eigenschaftenfenster. Fuer andere Objekte bleibt dieses als Alternative erhalten.
 Auf kleinen Bildschirmen ist die Projektleiste anfangs ausgeblendet und ueber
 **Projekte** als ueberlagerte Leiste erreichbar. Die Werkzeugleiste ist
 horizontal scrollbar und hat groessere Touchflaechen.
@@ -303,14 +305,19 @@ damit noch nicht nachgewiesen.
 
 ### Frontalunterricht und Praesentation
 
-Rahmen als Unterrichtsabschnitte anlegen; die Erstellreihenfolge ist die
-Praesentationsreihenfolge. **Praesentieren** blendet alle Bearbeitungsleisten,
+Das Werkzeug **Praesentationsrahmen** erzeugt unabhaengige 16:9-Ausschnitte.
+Sie bewegen niemals Inhalte mit und koennen nicht gruppiert oder mit Pfeilen
+verbunden werden. Groessenaenderung erhaelt das Seitenverhaeltnis.
+Die Foliennummer in der Objektzeile bestimmt die Praesentationsreihenfolge
+(bei gleichen Nummern stabil nach Objekt-ID). **Praesentieren** zeigt nur den
+jeweiligen Ausschnitt und blendet alle Bearbeitungsleisten,
 Raster, Auswahl und fremde Mauszeiger aus. Bearbeitung und Bearbeitungs-
 Tastenkuerzel sind dann gesperrt. Pfeiltasten, Bild auf/ab oder die sichtbaren
 Navigationsschaltflaechen wechseln zwischen den Rahmen; Touch-Gesten,
 Mausrad und Ziehen bewegen weiterhin nur die Ansicht. Noch ungespeicherte
 Text-/Kommentarentwuerfe muessen vorher gespeichert oder verworfen werden.
-Ohne Rahmen wird das gesamte Board angezeigt.
+Ohne Praesentationsrahmen wird das gesamte Board angezeigt. Normale Rahmen
+sind nicht automatisch Praesentationsfolien.
 
 **Vollbild** nutzt die Browser-Vollbildfunktion nur auf ausdruecklichen Klick.
 Wenn diese auf dem Geraet nicht verfuegbar ist, bleibt der ablenkungsfreie
@@ -341,22 +348,26 @@ Teil des Objektverlaufs und werden live synchronisiert.
 Freihand basiert auf Pointer Events und funktioniert mit Maus und
 browserseitig unterstuetztem Stift. Kurven werden als skalierbare Punktfolgen
 gespeichert, nicht als Screenshots. Einzelne Punkte sind ebenfalls moeglich.
-Farbe und Strichstaerke werden fuer neue Striche eingestellt. Der Radierer
-entfernt **ganze Striche**, nicht einzelne Pixel. Eine Radiergeste ist ein
+Farbe und Strichstaerke werden fuer neue Striche eingestellt. Der Strichradierer
+entfernt ganze Striche; der Punktradierer schneidet nur beruehrte Strichteile
+aus und erhaelt die uebrigen Teile als skalierbare Striche. Eine Radiergeste ist ein
 gemeinsamer, rueckgaengig machbarer Schritt. Druckempfindlichkeit und
 Handschrifterkennung sind nicht enthalten. Grenzen des browserseitigen
 Handballenschutzes siehe oben.
 
-Rahmen liegen hinter den Inhalten. Beim Verschieben eines Rahmens werden
-vollstaendig enthaltene Objekte und ihre Gruppen mitgenommen; beim Aendern
-der Rahmengroesse werden Inhalte nicht skaliert. Links lassen sich Rahmen
-direkt anspringen. Gruppen sind flach, nicht beliebig verschachtelt.
+Neue Objekte erhalten eine hoehere Ebene als bestehende, auch Vorlagenrahmen.
+Ein Rahmen ueber bestehender Handschrift nimmt diese nicht mit. Wird dagegen
+die Handschrift auf den Rahmen geschoben, liegt sie danach darueber und wird
+mitgenommen, sofern sie vollstaendig enthalten ist. Gruppen werden gemeinsam
+bewegt; Notiz-Handschrift folgt ihrer Notiz. Einzelne normale Rahmen aendern
+ihre Groesse weiterhin ohne Inhaltsskalierung. Mehrfachauswahlen und Gruppen
+skalieren gemeinsam proportional. Links lassen sich Rahmen direkt anspringen.
+Verschachtelte Gruppen behalten beim Aufheben ihre inneren Gruppen.
 
-Pfeile docken beim Aufziehen an eine der vier Seiten einer Form, eines Bildes
-oder Rahmens an. Bewegen/Groessenaendern des Ziels aktualisiert die
-Verbindung. Beim Loeschen eines Ziels bleibt der Pfeil an seiner letzten
-Position stehen. Rueckgaengig kann Ziel und Andockung gemeinsam wiederherstellen.
-Einzeln verschobene Pfeile werden von ihren bisherigen Zielen geloest.
+Neue Pfeile rasten weder an Objekten noch am Raster ein. Bereits gespeicherte
+Andockungen bleiben kompatibel und folgen ihren Zielen. Beim Loeschen eines
+Ziels bleibt ein alter angedockter Pfeil an seiner letzten Position stehen.
+Rueckgaengig kann Ziel und Andockung gemeinsam wiederherstellen.
 
 Ausrichten/Verteilen behandelt Gruppen und ausgewaehlte Rahmen als Einheiten.
 Fuer Ausrichten sind zwei, fuer gleichmaessiges Verteilen drei unabhaengige
@@ -384,7 +395,7 @@ erzeugen einen Konflikthinweis.
 
 ### Bilder, Kommentare und Export
 
-Bilder werden ausschliesslich vom eigenen Rechner geladen, im Browser
+Bilder werden vom eigenen Rechner oder aus der Zwischenablage geladen, im Browser
 verkleinert (laengste Seite maximal 1200 Pixel) und als PNG neu kodiert.
 Maximal 10 MiB Quelldatei und 40 Megapixel; eingebettetes PNG maximal 1 MiB.
 Bei Bedarf wird weiter verkleinert. Keine externen Bild-URLs oder SVG-Uploads.
@@ -476,6 +487,7 @@ Node.js-Laufzeit. VS Code ist nur zum Entwickeln noetig, nicht zum Betrieb.
 ```text
 src\model.ts          Gemeinsames Datenmodell und Eingabevalidierung
 src\geometry.ts       Andockpunkte, Rahmengeometrie und Strich-Treffertests
+src\whiteboard.ts     Ebenen-Mitnahme, Gruppenverschachtelung, Polygon- und Teilradiergeometrie, Textbereiche
 src\input.ts          Stift-/Touchkontakte, Handballenschutz und Zoomgeometrie
 src\server.ts         HTTP(S), Konten, Sitzungen, SQLite, Live-Ereignisse
 src\client.ts         SVG-Whiteboard, Werkzeuge, Navigation, lokale API
@@ -560,12 +572,24 @@ Projektbasis ist kein gepruefter Ersatz fuer eine produktionsreife Plattform.
 
 ## Durchgefuehrte Pruefungen
 
-- TypeScript-Build und 19 automatisierte Tests einschliesslich optionalem
-  WebKit-Test erfolgreich:
+- TypeScript-Build und 29 automatisierte Tests erfolgreich; der optionale
+  WebKit-Test benoetigt die oben beschriebene externe Playwright-Installation:
   Einrichtung/Anmeldung/Rollen, Speicherung nach Neustart, Objektkonflikte,
   Live-Verteilung/Abmeldung, Eingabe- und Ursprungspruefung sowie maximaler Import,
   Migration von Schema 1, atomare Mehrfachaktionen, Andockung/Wiederherstellung,
   eingebettete Bilder, Kommentarrechte, Import-Autoren, Timer und Anwesenheit.
+- Professor-Erweiterungen: Ebenenabhaengige Rahmen-Mitnahme, unabhaengige
+  16:9-Folien, verschachtelte Gruppen, Teilradieren mit exakten Schnittpunkten,
+  Polygonauswahl, Textbereichsformatierungen und deren Verschiebung beim
+  Bearbeiten sowie Speicherung/Neustart/Import der neuen Objektfelder.
+- Aktuelle integrierte Browserpruefung: Notiz per Klick und Speichern beim
+  Verlassen ohne rechtes Eigenschaftenfenster; markierte Textbereiche mit
+  Fett/Kursiv/Groesse; Rahmen nimmt alte Handschrift nicht mit, danach auf ihn
+  verschobene Handschrift dagegen schon; Gruppen mit zwei und drei Mitgliedern
+  nach Aufheben der aeusseren Fuenfergruppe; ein gemeinsamer Skaliergriff;
+  Polygonauswahl; Notiz-Handschrift mit 8-px-Staerke und Teilradieren zu zwei
+  Fragmenten; Bild-Paste-Ereignis mit eingebettetem PNG; Kommentar beim Hover;
+  nummerierte Praesentationsnavigation mit Ausschnitt und Ansichtswiederherstellung.
 - Browserpruefung: Freihand mit Maus, Radieren, Rueckgaengig/Wiederholen,
   Mehrfachauswahl, Gruppieren/Aufheben, Kopieren/Einfuegen/Duplizieren,
   Rahmen samt Inhaltsverschiebung, angedockte Pfeile, Kommentare, Timer,

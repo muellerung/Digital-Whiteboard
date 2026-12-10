@@ -1,6 +1,7 @@
 import { COLORS, MAX_ELEMENTS, MAX_IMAGE_BYTES, MAX_IMPORT_BYTES, MAX_POINTS, isRecord, orderedElements, parseElement, parseImport } from "./model.js";
 import type { Board, BoardComment, BoardElement, ElementChange, ElementUpdate, Kind, Point, Presence, TimerState, User } from "./model.js";
-import { bounds, contains, distance, nearestBinding, resolveArrow, strokeHit, unionBounds } from "./geometry.js";
+import { bounds, contains, distance, resolveArrow, strokeHit, unionBounds } from "./geometry.js";
+import { editedText, eraseStroke, groupPath, movesWith, normalizeStroke, polygonContains, regroup } from "./whiteboard.js";
 import { BoardInput, transformView } from "./input.js";
 import type { Contact, View } from "./input.js";
 
@@ -21,8 +22,8 @@ const canvas = el<SVGSVGElement>("canvas"), layer = el<SVGGElement>("elements");
 const selectionLayer = el<SVGGElement>("selection"), presenceLayer = el<SVGGElement>("presence-layer");
 const background = el<SVGRectElement>("background"), textInput = el<HTMLTextAreaElement>("element-text");
 const kinds: Record<Kind, string> = { sticky: "Haftnotiz", text: "Text", rectangle: "Rechteck", ellipse: "Ellipse",
-  arrow: "Pfeil", stroke: "Freihandstrich", frame: "Rahmen", image: "Bild" };
-type Tool = Exclude<Kind, "image"> | "select" | "eraser";
+  arrow: "Pfeil", stroke: "Freihandstrich", frame: "Rahmen", presentation: "Präsentationsrahmen", image: "Bild" };
+type Tool = Exclude<Kind, "image"> | "select" | "lasso" | "eraser" | "point-eraser";
 type Change =
   | { type: "boards" }
   | { type: "batch"; boardId: string; updates: ElementUpdate[] }
@@ -39,7 +40,7 @@ interface Snapshot {
 }
 interface HistoryEntry { before: Map<string, BoardElement | null>; after: Map<string, BoardElement | null>; bytes: number }
 interface Gesture {
-  mode: "pan" | "move" | "draw" | "resize" | "marquee" | "erase" | "create";
+  mode: "pan" | "move" | "draw" | "resize" | "marquee" | "lasso" | "erase" | "create";
   pointerId: number; start: Point; screen: Point; view: Point; boardId: string;
   originals: Map<string, BoardElement>; previews: Map<string, BoardElement>;
   points: Point[]; erased: Map<string, BoardElement>; baseSelection: Set<string>; end: Point;
@@ -76,6 +77,9 @@ let presentation: { view: View; selection: Set<string>; frameId: string | null }
 const historyLimit = 16 * 1024 * 1024;
 const inkColor = () => el<HTMLInputElement>("ink-color").value;
 const inkWidth = () => Number(el<HTMLSelectElement>("ink-width").value);
+let nextLayer = 0, hoveredId: string | null = null;
+const eraserRadius = () => Number(el<HTMLSelectElement>("eraser-size").value) / 2;
+const objectToolbar = el("object-toolbar");
 const snap = (value: number) => el<HTMLInputElement>("snap-grid").checked ? Math.round(value / 24) * 24 : value;
 
 function notify(message: string, success = false) {
@@ -111,6 +115,7 @@ function resetBoardState() {
   lastObjectTap = null;
   inlineEdit = null; inlineEditor.hidden = true;
   gesture = null; elements.clear(); revisions.clear(); comments.clear(); presences.clear(); selected.clear();
+  nextLayer = 0; showHoverComments(null); el("note-comments").hidden = true;
   undoStack = []; redoStack = []; inspectorId = null; inspectorDirty = false; lastPresencePoint = null;
   loadQueue = null; loadSequence++; durationDirty = false;
   timer = { endsAt: null, remainingMs: 300_000, version: 0 };
@@ -148,7 +153,7 @@ async function sessionStart(account: User) {
       acceptChange(change);
       if (change.type === "presence") { renderPresence(); return; }
       if (change.type === "timer") { updateTimer(); return; }
-      if (change.type === "comment" || change.type === "comment-delete") { renderComments(); return; }
+      if (change.type === "comment" || change.type === "comment-delete") { renderComments(); showHoverComments(hoveredId); return; }
       scheduleRender(); updateInspector();
     } catch (error) { report(error); }
   });
@@ -158,7 +163,7 @@ function applyUpdates(updates: ElementUpdate[]) {
   for (const update of updates) {
     if (update.version <= (revisions.get(update.id) ?? 0)) continue;
     revisions.set(update.id, update.version);
-    if (update.element) elements.set(update.id, update.element);
+    if (update.element) { elements.set(update.id, update.element); nextLayer = Math.max(nextLayer, update.element.zIndex ?? 0); }
     else { elements.delete(update.id); selected.delete(update.id); }
   }
 }
@@ -226,6 +231,8 @@ async function refreshBoard() {
     const result = await api<Snapshot>(`/boards/${boardId}`);
     if (sequence !== loadSequence || generation !== authGeneration || currentBoard?.id !== boardId) return;
     elements = new Map(result.elements.map((element) => [element.id, element]));
+    nextLayer = Math.max(nextLayer, ...result.elements.map((element) => element.zIndex ?? 0),
+      ...[...pendingInk.values()].map((element) => element.zIndex ?? 0));
     revisions = new Map([...result.elements.map((element): [string, number] => [element.id, element.version]),
       ...result.deleted.map((entry): [string, number] => [entry.id, entry.version])]);
     comments = new Map(result.comments.map((comment) => [comment.id, comment]));
@@ -256,7 +263,7 @@ function updateView() {
   canvas.setAttribute("viewBox", `${view.x} ${view.y} ${w / view.zoom} ${h / view.zoom}`);
   for (const [key, value] of Object.entries({ x: view.x, y: view.y, width: w / view.zoom, height: h / view.zoom })) background.setAttribute(key, String(value));
   el("zoom-level").textContent = `${Math.round(view.zoom * 100)} %`;
-  positionInlineEditor(); positionToolbar();
+  positionInlineEditor(); positionToolbar(); positionObjectToolbar();
 }
 function zoom(factor: number, point?: Point) {
   if (gesture || input.navigating) return;
@@ -275,7 +282,8 @@ function fitElements(targets: BoardElement[]) {
 }
 function fitView() { if (!gesture) fitElements([...elements.values()]); }
 function presentationFrames() {
-  return [...elements.values()].filter((element) => element.kind === "frame");
+  return [...elements.values()].filter((element) => element.kind === "presentation")
+    .sort((a, b) => (a.slideNumber ?? 1) - (b.slideNumber ?? 1) || a.id.localeCompare(b.id));
 }
 function showPresentationFrame() {
   if (!presentation) return;
@@ -340,19 +348,6 @@ el("presentation-fullscreen").addEventListener("click", () => run(async () => {
 document.addEventListener("fullscreenchange", () => {
   el("presentation-fullscreen").textContent = document.fullscreenElement === el("workspace") ? "Fenster" : "Vollbild";
 });
-function wrapText(text: string, maxChars: number) {
-  const lines: string[] = [];
-  for (const paragraph of text.split("\n")) {
-    if (!paragraph) { lines.push(""); continue; }
-    let remaining = paragraph;
-    while (remaining.length > maxChars) {
-      const space = remaining.lastIndexOf(" ", maxChars), end = space > 0 ? space : maxChars;
-      lines.push(remaining.slice(0, end)); remaining = remaining.slice(end).trimStart();
-    }
-    lines.push(remaining);
-  }
-  return lines;
-}
 function ordered(map: Map<string, BoardElement>) {
   return orderedElements(map.values());
 }
@@ -378,10 +373,16 @@ function drawElement(original: BoardElement, map: Map<string, BoardElement>): SV
     group.append(svgEl("line", { x1: 0, y1: 0, x2: w, y2: h, stroke: color === "#fff0a6" ? "#34473f" : color, "stroke-width": element.strokeWidth ?? 2.5,
       "marker-end": "url(#arrow-tip)" })); return group;
   }
-  if (kind === "frame") {
-    group.append(svgEl("rect", { width: w, height: h, rx: 5, fill: color, "fill-opacity": .13, stroke: "#7c9081", "stroke-width": 1.5, "stroke-dasharray": "9 5" }));
-    const title = svgEl("text", { x: 2, y: -12, fill: "#526c58", "font-size": 17, "font-weight": 600, "font-family": "Segoe UI, Arial, sans-serif", class: "frame-title" });
-    title.textContent = text || "Rahmen"; group.append(title); return group;
+  if (kind === "frame" || kind === "presentation") {
+    group.append(svgEl("rect", { width: w, height: h, rx: 5, fill: color, "fill-opacity": kind === "presentation" ? 0 : .13,
+      stroke: kind === "presentation" ? "#3d73d9" : "#7c9081", "stroke-width": 1.5, "stroke-dasharray": "9 5",
+      "pointer-events": kind === "presentation" ? "stroke" : "all" }));
+    const title = svgEl("text", { x: 2, y: -12, fill: "#526c58", "font-size": element.fontSize ?? 17,
+      "font-weight": element.bold ? 700 : 400, "font-style": element.italic ? "italic" : "normal", "font-family": "Arial, sans-serif", class: "frame-title" });
+    if (kind === "presentation") {
+      title.textContent = `${element.slideNumber ?? 1}. ${text || "Präsentation"}`;
+    } else appendStyledText(title, element, text, 0);
+    group.append(title); return group;
   }
   if (kind === "ellipse") group.append(svgEl("ellipse", { cx: w / 2, cy: h / 2, rx: w / 2, ry: h / 2, fill: color, stroke: "#607567", "stroke-width": 1.5 }));
   else {
@@ -391,13 +392,74 @@ function drawElement(original: BoardElement, map: Map<string, BoardElement>): SV
   }
   const clipId = `clip-${id}`, clip = svgEl("clipPath", { id: clipId });
   clip.append(svgEl("rect", { x: 10, y: 8, width: Math.max(1, w - 20), height: Math.max(1, h - 16) })); group.append(clip);
-  const textNode = svgEl("text", { x: 16, y: 29, fill: kind === "text" && color !== "#ffffff" ? color : "#304039",
-    "font-size": kind === "text" ? 21 : 16, "font-family": "Segoe UI, Arial, sans-serif", "clip-path": `url(#${clipId})` });
-  const lineHeight = kind === "text" ? 28 : 23;
-  for (const [index, line] of wrapText(text, Math.max(1, Math.floor((w - 32) / (kind === "text" ? 12 : 9)))).slice(0, Math.ceil(h / lineHeight)).entries()) {
-    const span = svgEl("tspan", { x: 16, y: 29 + index * lineHeight }); span.textContent = line; textNode.append(span);
+  const fontSize = elementFontSize(element), layout = layoutText(element, fontSize);
+  const textNode = svgEl("text", { fill: kind === "text" && color !== "#ffffff" ? color : "#304039",
+    "font-size": fontSize, "font-weight": element.bold ? 700 : 400, "font-style": element.italic ? "italic" : "normal",
+    "font-family": "Arial, sans-serif", "clip-path": `url(#${clipId})` });
+  let baseline = 8;
+  for (const line of layout) {
+    baseline += line.height;
+    const span = svgEl("tspan", { x: 16, y: baseline - line.height * .2 });
+    appendStyledText(span, element, text.slice(line.start, line.end), line.start);
+    textNode.append(span);
+  }
+  if (kind === "sticky" && !text) {
+    const placeholder = svgEl("tspan", { x: 16, y: 8 + fontSize, opacity: .45 }); placeholder.textContent = "XXX"; textNode.append(placeholder);
   }
   group.append(textNode); return group;
+}
+const measurement = document.createElement("canvas").getContext("2d");
+function styleAt(element: BoardElement, index: number, base = elementFontSize(element)): { fontSize: number; bold: boolean; italic: boolean } {
+  const style = { fontSize: base, bold: element.bold ?? false, italic: element.italic ?? false };
+  for (const range of element.textStyles ?? []) if (index >= range.start && index < range.end) {
+    if (range.fontSize !== undefined) style.fontSize = range.fontSize;
+    if (range.bold !== undefined) style.bold = range.bold;
+    if (range.italic !== undefined) style.italic = range.italic;
+  }
+  return style;
+}
+function layoutText(element: BoardElement, base: number) {
+  if (!measurement) throw new Error("Textmessung wird vom Browser nicht unterstützt.");
+  const lines: { start: number; end: number; height: number }[] = [];
+  let start = 0, width = 0, height = base * 1.25;
+  for (let index = 0; index < element.text.length; index++) {
+    const char = element.text[index]!, style = styleAt(element, index, base);
+    measurement.font = `${style.italic ? "italic " : ""}${style.bold ? "bold " : ""}${style.fontSize}px Arial`;
+    const advance = measurement.measureText(char).width;
+    if (char !== "\n" && width + advance > Math.max(1, element.w - 32) && index > start) {
+      const space = element.text.lastIndexOf(" ", index);
+      if (space > start) {
+        lines.push({ start, end: space, height }); start = space + 1; index = start - 1; width = 0; height = base * 1.25;
+        continue;
+      }
+    }
+    if (char === "\n" || (width + advance > Math.max(1, element.w - 32) && index > start)) {
+      lines.push({ start, end: index, height }); start = char === "\n" ? index + 1 : index; width = 0; height = base * 1.25;
+    }
+    if (char !== "\n") { width += advance; height = Math.max(height, style.fontSize * 1.25); }
+  }
+  lines.push({ start, end: element.text.length, height });
+  return lines;
+}
+function elementFontSize(element: BoardElement): number {
+  if (element.fontSize !== undefined) return element.fontSize;
+  if (element.kind !== "sticky") return element.kind === "text" ? 21 : element.kind === "frame" ? 17 : 16;
+  let low = 6, high = Math.min(64, Math.max(6, Math.min(element.w / 4, element.h / 3)));
+  for (let iteration = 0; iteration < 9; iteration++) {
+    const middle = (low + high) / 2;
+    if (layoutText({ ...element, text: element.text || "XXX" }, middle).reduce((sum, line) => sum + line.height, 0) <= element.h - 16) low = middle;
+    else high = middle;
+  }
+  return Math.floor(low * 10) / 10;
+}
+function appendStyledText(node: SVGTextElement | SVGTSpanElement, element: BoardElement, text: string, offset: number) {
+  const base = elementFontSize(element);
+  for (let index = 0; index < text.length;) {
+    const style = styleAt(element, offset + index, base), start = index++;
+    while (index < text.length && JSON.stringify(styleAt(element, offset + index, base)) === JSON.stringify(style)) index++;
+    const span = svgEl("tspan", { "font-size": style.fontSize, "font-weight": style.bold ? 700 : 400, "font-style": style.italic ? "italic" : "normal" });
+    span.textContent = text.slice(start, index); node.append(span);
+  }
 }
 function scheduleRender() {
   if (renderPending) return;
@@ -426,11 +488,17 @@ function render() {
     if (gesture?.mode !== "draw" || preview.kind !== "stroke") displayed.set(id, preview);
   }
   for (const id of gesture?.erased.keys() ?? []) displayed.delete(id);
-  layer.replaceChildren(...ordered(displayed).map((element) => {
+  layer.replaceChildren(...ordered(displayed).filter((element) => !presentation || element.kind !== "presentation").map((element) => {
     const node = drawElement(element, displayed);
     if (pendingInk.has(element.id)) node.setAttribute("pointer-events", "none");
     return node;
   }));
+  const presentationFrame = presentation?.frameId ? displayed.get(presentation.frameId) : undefined;
+  if (presentationFrame) {
+    const clip = el<SVGRectElement>("presentation-clip-rect");
+    for (const [key, value] of Object.entries({ x: presentationFrame.x, y: presentationFrame.y, width: presentationFrame.w, height: presentationFrame.h })) clip.setAttribute(key, String(value));
+    layer.setAttribute("clip-path", "url(#presentation-clip)");
+  } else layer.removeAttribute("clip-path");
   renderInkPreview();
   selectionLayer.replaceChildren();
   for (const id of selected) {
@@ -438,18 +506,29 @@ function render() {
     const b = bounds(resolveArrow(element, displayed)), pad = 5 / view.zoom;
     selectionLayer.append(svgEl("rect", { x: b.x - pad, y: b.y - pad, width: b.w + pad * 2, height: b.h + pad * 2, fill: "none",
       stroke: "#4b8064", "stroke-width": 1.5 / view.zoom, "stroke-dasharray": `${5 / view.zoom} ${3 / view.zoom}`, "pointer-events": "none" }));
-    if (selected.size === 1 && tool === "select" && !element.locked) {
+    if (selected.size === 1 && (tool === "select" || tool === "lasso") && !element.locked) {
       const shown = resolveArrow(element, displayed);
       selectionLayer.append(svgEl("rect", { x: shown.x + shown.w - 5 / view.zoom, y: shown.y + shown.h - 5 / view.zoom, width: 10 / view.zoom,
         height: 10 / view.zoom, fill: "white", stroke: "#4b8064", "stroke-width": 1.5 / view.zoom, "data-resize": id, class: "resize-handle" }));
     }
   }
+  if (selected.size > 1 && (tool === "select" || tool === "lasso")) {
+    const members = [...moveIds(selected)].map((id) => displayed.get(id)).filter((element) => element !== undefined);
+    if (members.length && members.every((element) => !element.locked)) {
+      const b = unionBounds(members);
+      selectionLayer.append(svgEl("rect", { x: b.x, y: b.y, width: b.w, height: b.h, fill: "none", stroke: "#4b8064", "stroke-width": 1.5 / view.zoom, "pointer-events": "none" }));
+      selectionLayer.append(svgEl("rect", { x: b.x + b.w - 5 / view.zoom, y: b.y + b.h - 5 / view.zoom,
+        width: 10 / view.zoom, height: 10 / view.zoom, fill: "white", stroke: "#4b8064", "data-resize": "selection", class: "resize-handle" }));
+    }
+  }
+  if (gesture?.mode === "lasso") selectionLayer.append(svgEl("polygon", { points: gesture.points.map((p) => `${p.x},${p.y}`).join(" "),
+    fill: "#4b80641a", stroke: "#4b8064", "stroke-width": 1 / view.zoom, "pointer-events": "none" }));
   if (gesture?.mode === "marquee") {
     selectionLayer.append(svgEl("rect", { x: Math.min(gesture.start.x, gesture.end.x), y: Math.min(gesture.start.y, gesture.end.y),
       width: Math.abs(gesture.end.x - gesture.start.x), height: Math.abs(gesture.end.y - gesture.start.y),
       fill: "#4b80641a", stroke: "#4b8064", "stroke-width": 1 / view.zoom, "pointer-events": "none" }));
   }
-  renderPresence(); renderFrames(); renderSearch();
+  renderPresence(); renderFrames(); renderSearch(); positionObjectToolbar();
   updatePresentation();
   el("canvas-hint").hidden = !currentBoard || elements.size > 0 || pendingInk.size > 0;
 }
@@ -462,18 +541,18 @@ function renderPresence() {
     const group = svgEl("g", { transform: `translate(${presence.x},${presence.y}) scale(${1 / view.zoom})`, "data-presence": presence.id });
     group.append(svgEl("path", { d: "M0 0 L0 20 L5 15 L9 24 L13 22 L9 13 L17 13 Z", fill: color, stroke: "white", "stroke-width": 1 }));
     group.append(svgEl("rect", { x: 14, y: 22, width: presence.username.length * 7 + 14, height: 23, rx: 5, fill: color }));
-    const name = svgEl("text", { x: 21, y: 38, fill: "white", "font-size": 12, "font-family": "Segoe UI, Arial, sans-serif" });
+    const name = svgEl("text", { x: 21, y: 38, fill: "white", "font-size": 12, "font-family": "Arial, sans-serif" });
     name.textContent = presence.username; group.append(name); presenceLayer.append(group);
   }
 }
 function renderFrames() {
-  const signature = JSON.stringify([currentBoard?.id, [...elements.values()].filter((element) => element.kind === "frame").map((frame) => [frame.id, frame.text])]);
+  const frames = [...elements.values()].filter((element) => element.kind === "frame").concat(presentationFrames());
+  const signature = JSON.stringify([currentBoard?.id, frames.map((frame) => [frame.id, frame.text, frame.slideNumber])]);
   if (signature === frameListSignature) return;
   frameListSignature = signature;
   const list = el("frame-list"); list.replaceChildren();
-  for (const frame of elements.values()) {
-    if (frame.kind !== "frame") continue;
-    const button = document.createElement("button"); button.textContent = frame.text || "Rahmen"; button.title = button.textContent;
+  for (const frame of frames) {
+    const button = document.createElement("button"); button.textContent = `${frame.kind === "presentation" ? `${frame.slideNumber ?? 1}. ` : ""}${frame.text || "Rahmen"}`; button.title = button.textContent;
     button.addEventListener("click", () => { const current = elements.get(frame.id); if (current && choose(new Set([frame.id]))) fitElements([current]); }); list.append(button);
   }
 }
@@ -501,11 +580,13 @@ function positionInlineEditor() {
   if (!inlineEdit || inlineEditor.hidden) return;
   const element = inlineEdit.original;
   inlineEditor.style.left = `${(element.x - view.x) * view.zoom}px`;
-  inlineEditor.style.top = `${(element.y - view.y) * view.zoom}px`;
+  inlineEditor.style.top = `${(element.y - view.y - (element.kind === "frame" || element.kind === "presentation" ? 50 : 0)) * view.zoom}px`;
   inlineEditor.style.width = `${element.w * view.zoom}px`;
-  inlineEditor.style.height = `${element.h * view.zoom}px`;
-  inlineEditor.style.fontSize = `${(element.kind === "text" ? 21 : 16) * view.zoom}px`;
-  inlineEditor.style.lineHeight = `${(element.kind === "text" ? 28 : 23) * view.zoom}px`;
+  inlineEditor.style.height = `${(element.kind === "frame" || element.kind === "presentation" ? 46 : element.h) * view.zoom}px`;
+  inlineEditor.style.fontSize = `${elementFontSize(element) * view.zoom}px`;
+  inlineEditor.style.fontWeight = element.bold ? "700" : "400";
+  inlineEditor.style.fontStyle = element.italic ? "italic" : "normal";
+  inlineEditor.style.lineHeight = `${elementFontSize(element) * 1.25 * view.zoom}px`;
   inlineEditor.style.padding = `${10 * view.zoom}px ${16 * view.zoom}px`;
 }
 function beginInlineEdit(id: string) {
@@ -516,10 +597,6 @@ function beginInlineEdit(id: string) {
     if (!discardDraft()) return;
     inspectorDirty = false; updateInspector(true);
   }
-  if (original.kind === "frame") {
-    inspectorHidden = false; el("toggle-inspector").setAttribute("aria-pressed", "false");
-    updateInspector(); textInput.focus(); textInput.select(); return;
-  }
   inlineEdit = { original: { ...original }, boardId: currentBoard.id, saving: false };
   inlineEditor.value = original.text; inlineEditor.disabled = false;
   inlineEditor.style.backgroundColor = original.kind === "text" ? "#ffffff" : original.color;
@@ -529,19 +606,28 @@ async function finishInlineEdit() {
   const edit = inlineEdit;
   if (!edit || edit.saving) return;
   if (currentBoard?.id !== edit.boardId) throw new Error("Board wurde gewechselt. Der Text konnte nicht gespeichert werden.");
-  if (inlineEditor.value === edit.original.text) {
-    inlineEdit = null; inlineEditor.hidden = true; return;
+  if (sameContent(editedText(edit.original, inlineEditor.value), elements.get(edit.original.id) ?? null)) {
+    inlineEdit = null; inlineEditor.hidden = true; updateInspector(); return;
   }
   edit.saving = true; inlineEditor.disabled = true;
   try {
-    await saveElements([{ ...edit.original, text: inlineEditor.value }]);
+    await saveElements([editedText(edit.original, inlineEditor.value)]);
     inlineEdit = null; inlineEditor.hidden = true; inspectorDirty = false; updateInspector(true);
   } catch (error) {
     inlineEditor.disabled = false; inlineEditor.focus();
     throw error;
   } finally { edit.saving = false; }
 }
-inlineEditor.addEventListener("blur", () => run(finishInlineEdit));
+inlineEditor.addEventListener("blur", (event) => {
+  if (event.relatedTarget instanceof Node && objectToolbar.contains(event.relatedTarget)) return;
+  run(finishInlineEdit);
+});
+inlineEditor.addEventListener("input", () => {
+  if (inlineEdit) {
+    inlineEdit.original = editedText(inlineEdit.original, inlineEditor.value);
+    positionInlineEditor();
+  }
+});
 inlineEditor.addEventListener("keydown", (event) => {
   if (event.isComposing || inlineEdit?.saving) return;
   if (event.key === "Escape") {
@@ -550,6 +636,88 @@ inlineEditor.addEventListener("keydown", (event) => {
     event.preventDefault(); run(finishInlineEdit);
   }
 });
+function positionObjectToolbar() {
+  const element = inlineEdit?.original ?? singleSelected();
+  objectToolbar.hidden = !element || presentation !== null || ["stroke", "arrow", "image"].includes(element.kind) || Boolean(element.locked);
+  if (!element || objectToolbar.hidden) return;
+  const area = el("canvas-area"), frame = element.kind === "frame" || element.kind === "presentation";
+  objectToolbar.style.left = `${Math.max(6, Math.min((element.x - view.x) * view.zoom, area.clientWidth - objectToolbar.offsetWidth - 6))}px`;
+  objectToolbar.style.top = `${Math.max(6, Math.min((element.y - view.y - (frame ? 50 : 0)) * view.zoom - objectToolbar.offsetHeight - 8,
+    area.clientHeight - objectToolbar.offsetHeight - 6))}px`;
+}
+function updateObjectToolbar() {
+  const element = inlineEdit?.original ?? singleSelected();
+  positionObjectToolbar();
+  if (!element) return;
+  const start = inlineEdit ? inlineEditor.selectionStart : 0, style = styleAt(element, start);
+  const size = el<HTMLInputElement>("text-size");
+  if (document.activeElement !== size) size.value = String(style.fontSize);
+  el("text-auto").hidden = element.kind !== "sticky";
+  el("text-auto").setAttribute("aria-pressed", String(element.fontSize === undefined));
+  for (const field of ["bold", "italic"] as const) el(`text-${field}`).setAttribute("aria-pressed", String(style[field]));
+  const slide = el<HTMLInputElement>("slide-number");
+  slide.closest("label")!.hidden = element.kind !== "presentation";
+  if (document.activeElement !== slide) slide.value = String(element.slideNumber ?? 1);
+  el("object-comment").hidden = element.kind !== "sticky";
+  el<HTMLInputElement>("object-color").value = element.color;
+}
+async function formatText(format: { fontSize?: number; bold?: boolean; italic?: boolean }, auto = false) {
+  if (busy) throw new Error("Bitte zuerst die laufende Änderung speichern.");
+  const element = inlineEdit?.original ?? singleSelected();
+  if (!element || element.locked) return;
+  let updated = { ...element };
+  if (inlineEdit) updated = editedText(updated, inlineEditor.value);
+  const start = inlineEdit ? inlineEditor.selectionStart : 0, end = inlineEdit ? inlineEditor.selectionEnd : 0;
+  if (auto) {
+    delete updated.fontSize;
+    updated.textStyles = (updated.textStyles ?? []).map((style) => { const copy = { ...style }; delete copy.fontSize; return copy; });
+  } else if (start !== end && (start !== 0 || end !== updated.text.length)) {
+    updated.textStyles = [...(updated.textStyles ?? []), { start, end, ...format }];
+  } else {
+    Object.assign(updated, format);
+    updated.textStyles = (updated.textStyles ?? []).map((style) => {
+      const copy = { ...style };
+      if (format.fontSize !== undefined) delete copy.fontSize;
+      if (format.bold !== undefined) delete copy.bold;
+      if (format.italic !== undefined) delete copy.italic;
+      return copy;
+    });
+  }
+  parseElement(updated);
+  if (inlineEdit) { inlineEdit.original = updated; positionInlineEditor(); updateObjectToolbar(); inlineEditor.focus(); inlineEditor.setSelectionRange(start, end); }
+  else { await saveElements([updated]); updateObjectToolbar(); }
+}
+objectToolbar.addEventListener("pointerdown", (event) => {
+  if (event.target instanceof Element && event.target.closest("button")) event.preventDefault();
+});
+objectToolbar.addEventListener("focusout", (event) => {
+  if (event.relatedTarget instanceof Node && (objectToolbar.contains(event.relatedTarget) || event.relatedTarget === inlineEditor)) return;
+  run(finishInlineEdit);
+});
+el("text-size").addEventListener("change", () => run(() => formatText({ fontSize: Number(el<HTMLInputElement>("text-size").value) })));
+el("text-auto").addEventListener("click", () => run(() => formatText({}, true)));
+for (const field of ["bold", "italic"] as const) el(`text-${field}`).addEventListener("click", () => {
+  const element = inlineEdit?.original ?? singleSelected(); if (!element) return;
+  const style = styleAt(element, inlineEdit ? inlineEditor.selectionStart : 0);
+  run(() => formatText({ [field]: !style[field] }));
+});
+inlineEditor.addEventListener("select", updateObjectToolbar);
+el("object-color").addEventListener("input", () => run(async () => {
+  const element = inlineEdit?.original ?? singleSelected(); if (!element) return;
+  const updated = { ...element, color: el<HTMLInputElement>("object-color").value };
+  if (inlineEdit) { inlineEdit.original = updated; inlineEditor.style.backgroundColor = updated.color; }
+  else await saveElements([updated]);
+}));
+el("slide-number").addEventListener("change", () => run(async () => {
+  const element = inlineEdit?.original ?? singleSelected(); if (!element) return;
+  const updated = { ...element, slideNumber: Number(el<HTMLInputElement>("slide-number").value) }; parseElement(updated);
+  if (inlineEdit) inlineEdit.original = updated; else await saveElements([updated]);
+}));
+el("object-comment").addEventListener("click", () => run(async () => {
+  if (inlineEdit) await finishInlineEdit();
+  el("note-comments").hidden = !el("note-comments").hidden;
+  if (!el("note-comments").hidden) el<HTMLTextAreaElement>("comment-text").focus();
+}));
 function positionToolbar() {
   const toolbar = el("toolbar"), area = el("canvas-area");
   if (toolbar.hidden) return;
@@ -567,6 +735,25 @@ function positionToolbar() {
   options.style.top = `${Math.max(8, Math.min(optionsTop, area.clientHeight - options.offsetHeight - 8))}px`;
 }
 const toolbarGrip = el<HTMLButtonElement>("toolbar-grip");
+const viewGrip = el<HTMLButtonElement>("view-grip");
+let viewDrag: { pointerId: number; x: number; y: number; left: number; top: number } | null = null;
+viewGrip.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  const controls = el("view-controls"), rect = controls.getBoundingClientRect(), area = el("canvas-area").getBoundingClientRect();
+  viewDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left - area.left, top: rect.top - area.top };
+  viewGrip.setPointerCapture(event.pointerId); event.preventDefault();
+});
+viewGrip.addEventListener("pointermove", (event) => {
+  if (viewDrag?.pointerId !== event.pointerId) return;
+  const controls = el("view-controls"), area = el("canvas-area");
+  controls.style.left = `${Math.max(6, Math.min(viewDrag.left + event.clientX - viewDrag.x, area.clientWidth - controls.offsetWidth - 6))}px`;
+  controls.style.top = `${Math.max(6, Math.min(viewDrag.top + event.clientY - viewDrag.y, area.clientHeight - controls.offsetHeight - 6))}px`;
+  controls.style.bottom = "auto";
+});
+for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) viewGrip.addEventListener(name, () => { viewDrag = null; });
+viewGrip.addEventListener("dblclick", () => {
+  const controls = el("view-controls"); controls.style.removeProperty("top"); controls.style.removeProperty("left"); controls.style.removeProperty("bottom");
+});
 toolbarGrip.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || !event.isPrimary) return;
   const rect = el("toolbar").getBoundingClientRect(), area = el("canvas-area").getBoundingClientRect();
@@ -617,7 +804,11 @@ function singleSelected() { return selected.size === 1 ? elements.get([...select
 function updateInspector(force = false) {
   const element = singleSelected(), hasSelection = selected.size > 0;
   const hasLocked = [...selected].some((id) => elements.get(id)?.locked);
-  el("inspector").hidden = !hasSelection || inspectorHidden;
+  el("inspector").hidden = !hasSelection || inspectorHidden || element?.kind === "sticky" || Boolean(inlineEdit);
+  updateObjectToolbar();
+  if (!element || element.kind !== "sticky") el("note-comments").hidden = true;
+  const commentHost = element?.kind === "sticky" ? el("note-comments") : el("inspector");
+  if (el("comments-section").parentElement !== commentHost) commentHost.append(el("comments-section"));
   el("selection-kind").textContent = element ? `${kinds[element.kind]}${element.locked ? " · gesperrt" : ""}` : `${selected.size} Objekte`;
   const textEditable = Boolean(element && !element.locked && !["arrow", "stroke", "image"].includes(element.kind));
   el("text-field").hidden = !textEditable; el("apply-text").hidden = !textEditable;
@@ -669,6 +860,30 @@ function renderComments() {
     list.append(container);
   }
 }
+function showHoverComments(id: string | null) {
+  hoveredId = id;
+  const popover = el("comment-hover"), related = id ? [...comments.values()].filter((comment) => comment.elementId === id) : [];
+  popover.hidden = !related.length || presentation !== null || Boolean(gesture); popover.replaceChildren();
+  if (popover.hidden) return;
+  for (const comment of related) {
+    const line = document.createElement("p"); line.textContent = `${comment.author}: ${comment.text}`; popover.append(line);
+  }
+  const element = id ? elements.get(id) : undefined;
+  if (element) {
+    const area = el("canvas-area");
+    popover.style.left = `${Math.max(6, Math.min((element.x + element.w - view.x) * view.zoom + 8, area.clientWidth - 280))}px`;
+    popover.style.top = `${Math.max(6, Math.min((element.y - view.y) * view.zoom, area.clientHeight - popover.offsetHeight - 6))}px`;
+  }
+}
+canvas.addEventListener("pointerover", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const id = event.target.closest("[data-id]")?.getAttribute("data-id") ?? null;
+  if (id !== hoveredId) showHoverComments(elements.get(id ?? "")?.kind === "sticky" ? id : null);
+});
+canvas.addEventListener("pointerout", (event) => {
+  if (event.relatedTarget instanceof Element && event.relatedTarget.closest("[data-id]")?.getAttribute("data-id") === hoveredId) return;
+  showHoverComments(null);
+});
 function choose(ids: Set<string>) {
   const changed = selected.size !== ids.size || [...selected].some((id) => !ids.has(id));
   if (changed && !discardDraft()) return false;
@@ -687,7 +902,7 @@ function moveIds(ids: Set<string>) {
     previous = result.size;
     for (const id of [...result]) {
       const frame = elements.get(id);
-      if (frame?.kind === "frame") for (const element of elements.values()) if (contains(frame, resolveArrow(element, elements))) result.add(element.id);
+      if (frame) for (const element of elements.values()) if (movesWith(frame, resolveArrow(element, elements), elements)) result.add(element.id);
     }
     result = expandGroups(result);
   }
@@ -695,17 +910,21 @@ function moveIds(ids: Set<string>) {
 }
 function setTool(next: Tool) {
   tool = next; canvas.dataset.tool = tool;
-  el("drawing-options").hidden = !currentBoard || !["stroke", "eraser", "arrow"].includes(tool);
-  el<HTMLInputElement>("ink-color").closest("label")!.hidden = tool === "eraser";
-  el<HTMLSelectElement>("ink-width").closest("label")!.hidden = tool === "eraser";
-  el("ink-presets").hidden = tool === "eraser";
-  el("toggle-eraser").textContent = tool === "eraser" ? "Zum Stift (P)" : "Radierer (E)";
-  el("toggle-eraser").setAttribute("aria-pressed", String(tool === "eraser"));
-  el("drawing-description").textContent = tool === "eraser" ? "Ganze Striche radieren. Zwei Finger bewegen und zoomen." : tool === "arrow" ? "An Formen andocken. Zwei Finger bewegen und zoomen." : "Zeichnen mit Maus, Finger oder Stift. Zwei Finger bewegen und zoomen.";
+  const erasing = tool === "eraser" || tool === "point-eraser";
+  el("tool-cursor").toggleAttribute("hidden", !erasing);
+  el("drawing-options").hidden = !currentBoard || !["stroke", "eraser", "point-eraser", "arrow"].includes(tool);
+  el<HTMLInputElement>("ink-color").closest("label")!.hidden = erasing;
+  el("width-controls").hidden = erasing;
+  el("eraser-controls").hidden = !erasing;
+  el("ink-presets").hidden = erasing;
+  el("toggle-eraser").textContent = erasing ? "Zum Stift (P)" : "Radierer (E)";
+  el("toggle-eraser").setAttribute("aria-pressed", String(erasing));
+  el("drawing-description").textContent = tool === "point-eraser" ? "Nur berührte Strichteile radieren." : tool === "eraser" ? "Ganze Striche radieren." : tool === "arrow" ? "Pfeile ohne Einrasten zeichnen." : "Strichstärken in Board-Pixeln (bei 100 % 1:1).";
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool]")) {
     const active = button.dataset.tool === tool; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active));
   }
   positionToolbar();
+  updateInspector(); render();
 }
 function requireUnlocked(ids: string[]) {
   if (ids.some((id) => elements.get(id)?.locked)) throw new Error("Die Aktion enthält gesperrte Objekte. Bitte zuerst entsperren.");
@@ -781,7 +1000,18 @@ for (const preset of inkPresets) {
   el("ink-presets").append(button);
 }
 el("ink-color").addEventListener("input", updateInkPresets); updateInkPresets();
-el("toggle-eraser").addEventListener("click", () => setTool(tool === "eraser" ? "stroke" : "eraser"));
+el("toggle-eraser").addEventListener("click", () => setTool(tool === "eraser" || tool === "point-eraser" ? "stroke" : "point-eraser"));
+function updateWidths(width: number) {
+  el<HTMLSelectElement>("ink-width").value = String(width);
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-width]")) button.setAttribute("aria-pressed", String(Number(button.dataset.width) === width));
+  el("custom-width-value").textContent = `${width} px`;
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-width]")) button.addEventListener("click", () => updateWidths(Number(button.dataset.width)));
+el("custom-width").addEventListener("input", () => {
+  const width = Number(el<HTMLInputElement>("custom-width").value), select = el<HTMLSelectElement>("ink-width");
+  const custom = select.querySelector<HTMLOptionElement>('[data-custom]')!;
+  custom.value = String(width); updateWidths(width);
+});
 async function mutate(action: () => Promise<void>) {
   if (busy) throw new Error("Eine Änderung wird noch gespeichert. Bitte kurz warten.");
   busy++; el("saving").textContent = "Wird gespeichert …"; el("saving").classList.remove("error"); updateInspector();
@@ -912,8 +1142,10 @@ async function historyAction(redo: boolean) {
 }
 async function deleteSelected() {
   if (busy || !currentBoard || !selected.size || !discardDraft()) return;
-  requireUnlocked([...selected]);
-  await saveElements([], [...selected].map((id) => elements.get(id)).filter((element) => element !== undefined));
+  const ids = new Set(selected);
+  for (const element of elements.values()) if (element.parentId && ids.has(element.parentId)) ids.add(element.id);
+  requireUnlocked([...ids]);
+  await saveElements([], [...ids].map((id) => elements.get(id)).filter((element) => element !== undefined));
 }
 function copySelection() {
   if (!selected.size) throw new Error("Bitte zuerst Objekte auswählen.");
@@ -926,10 +1158,14 @@ async function pasteSelection() {
   inspectorDirty = false; el<HTMLTextAreaElement>("comment-text").value = "";
   pasteOffset += 24;
   const ids = new Map(clipboard.map((element) => [element.id, makeId()])), groups = new Map<string, string>();
-  const copies = clipboard.map((element) => {
-    const copy = { ...element, id: ids.get(element.id)!, x: element.x + pasteOffset, y: element.y + pasteOffset, version: 0 };
+  const copies = orderedElements(clipboard).map((element) => {
+    const copy = { ...element, id: ids.get(element.id)!, x: element.x + pasteOffset, y: element.y + pasteOffset, version: 0, zIndex: ++nextLayer };
     delete copy.locked;
-    if (element.groupId) { if (!groups.has(element.groupId)) groups.set(element.groupId, makeId()); copy.groupId = groups.get(element.groupId)!; }
+    if (element.groupId) {
+      copy.groupPath = groupPath(element).map((id) => { if (!groups.has(id)) groups.set(id, makeId()); return groups.get(id)!; });
+      copy.groupId = copy.groupPath[0]!;
+    }
+    if (element.parentId) { const parent = ids.get(element.parentId); if (parent) copy.parentId = parent; else delete copy.parentId; }
     for (const field of ["startBinding", "endBinding"] as const) {
       const binding = element[field], target = binding && ids.get(binding.elementId);
       if (binding && target) copy[field] = { ...binding, elementId: target }; else delete copy[field];
@@ -942,10 +1178,9 @@ async function groupSelection(ungroup: boolean) {
   if (busy || selected.size < (ungroup ? 1 : 2)) return;
   const groupId = makeId(), ids = expandGroups(selected);
   requireUnlocked([...ids]);
+  if ([...ids].some((id) => elements.get(id)?.kind === "presentation")) throw new Error("Präsentationsrahmen bleiben unabhängig und können nicht gruppiert werden.");
   const changes = [...ids].map((id) => {
-    const element = { ...elements.get(id)! };
-    if (ungroup) delete element.groupId; else element.groupId = groupId;
-    return element;
+    return regroup(elements.get(id)!, ungroup ? null : groupId);
   });
   await saveElements(changes); choose(new Set(ids));
 }
@@ -955,8 +1190,7 @@ async function layoutSelection(action: string) {
   const selectedFrames = [...selected].map((id) => elements.get(id)).filter((element) => element?.kind === "frame");
   for (const id of selected) {
     const element = elements.get(id); if (!element) continue;
-    if (selectedFrames.some((frame) => frame && frame.id !== id && contains(frame, resolveArrow(element, elements)) &&
-        (element.kind !== "frame" || frame.w * frame.h > element.w * element.h || frame.id < id))) continue;
+    if (selectedFrames.some((frame) => frame && movesWith(frame, resolveArrow(element, elements), elements))) continue;
     const key = element.groupId ?? element.id; units.set(key, [...(units.get(key) ?? []), resolveArrow(element, elements)]);
   }
   const entries = [...units.values()].map((members) => ({ members, box: unionBounds(members) }));
@@ -985,26 +1219,35 @@ async function layoutSelection(action: string) {
   await saveElements([...moved.values()]);
 }
 function newElement(kind: Kind, point: Point): BoardElement {
-  return { id: makeId(), kind, x: snap(point.x), y: snap(point.y), w: kind === "text" ? 280 : 200,
-    h: kind === "text" ? 100 : 170, text: kind === "sticky" ? "Deine Idee …" : kind === "text" ? "Dein Text" : kind === "frame" ? "Neuer Rahmen" : "",
-    color: kind === "text" ? "#ffffff" : kind === "arrow" || kind === "stroke" ? inkColor() : fillColor, version: 0,
+  return { id: makeId(), kind, x: kind === "arrow" ? point.x : snap(point.x), y: kind === "arrow" ? point.y : snap(point.y), w: kind === "text" ? 280 : kind === "presentation" ? 640 : 200,
+    h: kind === "text" ? 100 : kind === "presentation" ? 360 : 170, text: kind === "sticky" ? "" : kind === "text" ? "Dein Text" : kind === "frame" ? "Neuer Rahmen" : "",
+    color: kind === "text" ? "#ffffff" : kind === "arrow" || kind === "stroke" ? inkColor() : fillColor, version: 0, zIndex: ++nextLayer,
+    ...(kind === "presentation" ? { slideNumber: Math.max(0, ...presentationFrames().map((frame) => frame.slideNumber ?? 1)) + 1 } : {}),
     ...(kind === "arrow" || kind === "stroke" ? { strokeWidth: inkWidth() } : {}) };
 }
 function targetAt(point: Point, padding = 12 / view.zoom) {
   return ordered(elements).reverse().find((element) => {
-    if (element.kind === "arrow" || element.kind === "stroke") return false;
+    if (["arrow", "stroke", "presentation"].includes(element.kind)) return false;
     const b = bounds(element);
     return point.x >= b.x - padding && point.x <= b.x + b.w + padding &&
       point.y >= b.y - padding && point.y <= b.y + b.h + padding;
   });
 }
-function normalizeStroke(element: BoardElement, points: Point[]) {
-  const x = Math.min(...points.map((point) => point.x)), y = Math.min(...points.map((point) => point.y));
-  const w = Math.max(1, Math.max(...points.map((point) => point.x)) - x), h = Math.max(1, Math.max(...points.map((point) => point.y)) - y);
-  return { ...element, x, y, w, h, points: points.map((point) => ({ x: Math.round((point.x - x) / w * 1e6) / 1e6, y: Math.round((point.y - y) / h * 1e6) / 1e6 })) };
-}
 function eraseAt(point: Point, active: Gesture) {
-  for (const element of elements.values()) if (!element.locked && !active.erased.has(element.id) && strokeHit(element, point, 10 / view.zoom)) active.erased.set(element.id, element);
+  const candidates = new Map(elements);
+  for (const id of active.erased.keys()) candidates.delete(id);
+  for (const [id, preview] of active.previews) candidates.set(id, preview);
+  for (const element of candidates.values()) {
+    if (element.locked || !strokeHit(element, point, eraserRadius())) continue;
+    if (elements.has(element.id)) active.erased.set(element.id, element);
+    active.previews.delete(element.id);
+    if (tool === "point-eraser") {
+      for (const points of eraseStroke(element, point, eraserRadius())) {
+        const fragment = normalizeStroke({ ...element, id: makeId(), version: 0 }, points);
+        active.previews.set(fragment.id, fragment);
+      }
+    }
+  }
 }
 function contact(event: PointerEvent): Contact {
   const rect = canvas.getBoundingClientRect();
@@ -1048,13 +1291,13 @@ canvas.addEventListener("pointerdown", (event) => {
     view: { x: view.x, y: view.y }, boardId: currentBoard.id, originals: new Map(), previews: new Map(), points: [],
     erased: new Map(), baseSelection: new Set(selected), end: point, targetId: null };
   if (presentation || space || event.button === 1 || event.button === 2) active.mode = "pan";
-  else if (tool === "select") {
+  else if (tool === "select" || tool === "lasso") {
     const target = event.target instanceof Element ? event.target : null;
     const resizeId = target?.closest("[data-resize]")?.getAttribute("data-resize");
-    const id = resizeId ?? target?.closest("[data-id]")?.getAttribute("data-id");
-    if (!id || event.altKey) {
+    const id = resizeId === "selection" ? [...selected][0] : resizeId ?? target?.closest("[data-id]")?.getAttribute("data-id");
+    if (!id || event.altKey || (tool === "lasso" && !resizeId)) {
       if (!discardDraft()) return;
-      inspectorDirty = false; active.mode = "marquee"; active.baseSelection = event.shiftKey ? new Set(selected) : new Set();
+      inspectorDirty = false; active.mode = tool === "lasso" ? "lasso" : "marquee"; active.points = [point]; active.baseSelection = event.shiftKey ? new Set(selected) : new Set();
       choose(new Set(active.baseSelection));
     } else {
       const group = expandGroups(new Set([id]));
@@ -1066,7 +1309,7 @@ canvas.addEventListener("pointerdown", (event) => {
       if (!selected.has(id) && !choose(group)) return;
       active.mode = resizeId ? "resize" : "move";
       active.targetId = id;
-      const ids = resizeId ? new Set([resizeId]) : moveIds(selected);
+      const ids = resizeId && selected.size === 1 && elements.get(id)?.kind === "frame" ? new Set([id]) : moveIds(selected);
       if ([...ids].some((member) => elements.get(member)?.locked)) {
         notify("Die Auswahl enthält gesperrte Objekte. Zum Bearbeiten zuerst entsperren.");
         event.preventDefault(); return;
@@ -1080,7 +1323,7 @@ canvas.addEventListener("pointerdown", (event) => {
         active.previews.set(member, preview);
       }
     }
-  } else if (tool === "eraser") {
+  } else if (tool === "eraser" || tool === "point-eraser") {
     if (!discardDraft()) return;
     inspectorDirty = false; active.mode = "erase"; eraseAt(point, active);
   } else if (tool === "sticky" || tool === "text") {
@@ -1095,13 +1338,13 @@ canvas.addEventListener("pointerdown", (event) => {
     active.mode = "draw"; selected = tool === "stroke" ? new Set() : new Set([element.id]);
     if (tool === "stroke") { active.points = [point]; active.previews.set(element.id, normalizeStroke(element, active.points)); }
     else {
-      element.w = tool === "arrow" ? 80 : tool === "frame" ? 500 : 160; element.h = tool === "arrow" ? 50 : tool === "frame" ? 350 : 100;
-      if (tool === "arrow") { const target = targetAt(point); if (target) element.startBinding = nearestBinding(target, point); }
+      element.w = tool === "arrow" ? 80 : tool === "frame" ? 500 : tool === "presentation" ? 640 : 160;
+      element.h = tool === "arrow" ? 50 : tool === "frame" ? 350 : tool === "presentation" ? 360 : 100;
       active.previews.set(element.id, element);
     }
   }
   gesture = active; canvas.setPointerCapture(event.pointerId); event.preventDefault(); render();
-  if (active.mode === "draw" || active.mode === "erase" || active.mode === "marquee") el<HTMLTextAreaElement>("comment-text").value = "";
+  if (active.mode === "draw" || active.mode === "erase" || active.mode === "marquee" || active.mode === "lasso") el<HTMLTextAreaElement>("comment-text").value = "";
   updateInspector();
 });
 canvas.addEventListener("pointermove", (event) => {
@@ -1121,6 +1364,9 @@ canvas.addEventListener("pointermove", (event) => {
     event.preventDefault(); return;
   }
   const point = screenPoint(event); lastPresencePoint = point;
+  const cursor = el<SVGCircleElement>("tool-cursor");
+  cursor.setAttribute("cx", String(point.x)); cursor.setAttribute("cy", String(point.y)); cursor.setAttribute("r", String(eraserRadius()));
+  cursor.toggleAttribute("hidden", tool !== "point-eraser" && tool !== "eraser");
   if (Date.now() - lastPresenceSent > 160) run(sendPresence);
   if (!gesture || event.pointerId !== gesture.pointerId) return;
   const active = gesture, dx = point.x - active.start.x, dy = point.y - active.start.y;
@@ -1137,13 +1383,35 @@ canvas.addEventListener("pointermove", (event) => {
     }
   } else if (active.mode === "resize") {
     const original = [...active.originals.values()][0], preview = [...active.previews.values()][0];
-    if (original && preview) {
+    if (active.originals.size > 1) {
+      const box = unionBounds([...active.originals.values()].map((element) => resolveArrow(element, elements)));
+      const minimum = Math.max(.01, ...[...active.originals.values()].map((element) =>
+        element.kind === "stroke" || element.kind === "arrow" ? .01 : Math.max(20 / element.w, 20 / element.h)));
+      const scale = Math.max(minimum, Math.max((box.w + dx) / Math.max(1, box.w), (box.h + dy) / Math.max(1, box.h)));
+      for (const [id, element] of active.originals) {
+        const shown = resolveArrow(element, elements), next = active.previews.get(id)!;
+        next.x = box.x + (shown.x - box.x) * scale; next.y = box.y + (shown.y - box.y) * scale;
+        next.w = shown.w * scale; next.h = shown.h * scale;
+        if (element.strokeWidth !== undefined) next.strokeWidth = Math.max(1, Math.min(40, element.strokeWidth * scale));
+        if (element.fontSize !== undefined) next.fontSize = Math.max(6, Math.min(200, element.fontSize * scale));
+        if (element.textStyles) next.textStyles = element.textStyles.map((style) => style.fontSize === undefined ? style : { ...style, fontSize: Math.max(6, Math.min(200, style.fontSize * scale)) });
+        delete next.startBinding; delete next.endBinding;
+      }
+    } else if (original && preview) {
       const shown = resolveArrow(original, elements);
       preview.w = original.kind === "arrow" ? shown.w + dx : Math.max(original.kind === "stroke" ? 1 : 40, snap(original.w + dx));
       preview.h = original.kind === "arrow" ? shown.h + dy : Math.max(original.kind === "stroke" ? 1 : 40, snap(original.h + dy));
-      if (original.kind === "image") preview.h = preview.w * original.h / original.w;
-      if (original.kind === "arrow") { const target = targetAt(point); if (target) preview.endBinding = nearestBinding(target, point); else delete preview.endBinding; }
+      if (original.kind === "image" || original.kind === "presentation") preview.h = preview.w * original.h / original.w;
+      if (original.kind === "arrow") delete preview.endBinding;
     }
+  } else if (active.mode === "lasso") {
+    if (distance(active.points.at(-1)!, point) > 2 / view.zoom) {
+      if (active.points.length >= MAX_POINTS) active.points = active.points.filter((_, index) => index % 2 === 0);
+      active.points.push(point);
+    }
+    const ids = new Set(active.baseSelection);
+    for (const element of elements.values()) if (polygonContains(resolveArrow(element, elements), active.points)) ids.add(element.id);
+    selected = expandGroups(ids); active.end = point; updateInspector();
   } else if (active.mode === "marquee") {
     const box: BoardElement = { id: "marquee", kind: "rectangle", x: Math.min(active.start.x, point.x), y: Math.min(active.start.y, point.y),
       w: Math.abs(dx), h: Math.abs(dy), text: "", color: "#ffffff", version: 0 };
@@ -1151,7 +1419,7 @@ canvas.addEventListener("pointermove", (event) => {
     for (const element of elements.values()) if (contains(box, resolveArrow(element, elements))) ids.add(element.id);
     selected = expandGroups(ids); active.end = point; updateInspector();
   } else if (active.mode === "erase") {
-    const steps = Math.max(1, Math.min(1000, Math.ceil(distance(active.end, point) * view.zoom / 6)));
+    const steps = Math.max(1, Math.min(1000, Math.ceil(distance(active.end, point) / Math.max(1, eraserRadius() / 2))));
     for (let index = 1; index <= steps; index++) eraseAt({ x: active.end.x + (point.x - active.end.x) * index / steps, y: active.end.y + (point.y - active.end.y) * index / steps }, active);
     active.end = point;
   } else if (active.mode === "draw") {
@@ -1166,12 +1434,16 @@ canvas.addEventListener("pointermove", (event) => {
       }
       scheduleInkPreview(); return;
     } else if (preview) {
-      const arrow = preview.kind === "arrow", end = { x: snap(point.x), y: snap(point.y) };
-      preview.x = arrow ? snap(active.start.x) : Math.min(end.x, snap(active.start.x));
-      preview.y = arrow ? snap(active.start.y) : Math.min(end.y, snap(active.start.y));
+      const arrow = preview.kind === "arrow", end = { x: arrow ? point.x : snap(point.x), y: arrow ? point.y : snap(point.y) };
+      preview.x = arrow ? active.start.x : Math.min(end.x, snap(active.start.x));
+      preview.y = arrow ? active.start.y : Math.min(end.y, snap(active.start.y));
       preview.w = arrow ? end.x - preview.x : Math.max(40, Math.abs(end.x - snap(active.start.x)));
       preview.h = arrow ? end.y - preview.y : Math.max(40, Math.abs(end.y - snap(active.start.y)));
-      if (arrow) { const target = targetAt(point); if (target) preview.endBinding = nearestBinding(target, point); else delete preview.endBinding; }
+      if (preview.kind === "presentation") {
+        preview.w = Math.max(40, Math.abs(dx), Math.abs(dy) * 16 / 9); preview.h = preview.w * 9 / 16;
+        preview.x = dx < 0 ? active.start.x - preview.w : active.start.x;
+        preview.y = dy < 0 ? active.start.y - preview.h : active.start.y;
+      }
     }
   }
   scheduleRender();
@@ -1187,7 +1459,11 @@ canvas.addEventListener("pointerup", (event) => {
   if (stroke?.kind === "stroke") {
     const last = screenPoint(event);
     if (distance(completed.points.at(-1)!, last) > .1 && completed.points.length < MAX_POINTS) completed.points.push(last);
-    queueInk(normalizeStroke(stroke, completed.points)); return;
+    const ink = normalizeStroke(stroke, completed.points);
+    const note = ordered(elements).reverse().find((element) => element.kind === "sticky" && !element.locked &&
+      completed.points.every((point) => point.x >= element.x && point.x <= element.x + element.w && point.y >= element.y && point.y <= element.y + element.h));
+    if (note) ink.parentId = note.id;
+    queueInk(ink); return;
   }
   render(); updateInspector();
   if ((completed.mode === "move" || completed.mode === "resize") && distance(completed.start, screenPoint(event)) < 1 / view.zoom) {
@@ -1197,13 +1473,13 @@ canvas.addEventListener("pointerup", (event) => {
       // Replaced SVG nodes and pointer capture suppress native double-clicks in some browsers.
       const doubleTap = lastObjectTap?.id === id && event.timeStamp - lastObjectTap.time < 450 && distance(lastObjectTap.point, point) < 6;
       lastObjectTap = doubleTap ? null : { id, time: event.timeStamp, point };
-      if (doubleTap) beginInlineEdit(id);
+      if (doubleTap || (elements.get(id)?.kind === "sticky" && selected.size === 1)) beginInlineEdit(id);
     } else lastObjectTap = null;
     return;
   }
   lastObjectTap = null;
-  if (completed.mode === "erase") { run(() => saveElements([], [...completed.erased.values()])); return; }
-  if (completed.mode === "marquee" || completed.mode === "pan") return;
+  if (completed.mode === "erase") { run(() => saveElements([...completed.previews.values()], [...completed.erased.values()])); return; }
+  if (completed.mode === "marquee" || completed.mode === "lasso" || completed.mode === "pan") return;
   if (completed.mode === "create") {
     const element = [...completed.previews.values()][0]!;
     selected = new Set([element.id]); setTool("select");
@@ -1211,6 +1487,14 @@ canvas.addEventListener("pointerup", (event) => {
   }
   const changes = [...completed.previews.values()].filter((element) => !sameContent(completed.originals.get(element.id) ?? null, element));
   if (!changes.length) return;
+  if (completed.mode === "move") {
+    const orderedChanges = orderedElements(changes);
+    for (const element of orderedChanges) element.zIndex = ++nextLayer;
+    for (const element of changes) if (element.parentId) {
+      const parent = completed.previews.get(element.parentId) ?? elements.get(element.parentId);
+      if (!parent || !contains(parent, element)) delete element.parentId;
+    }
+  }
   if (completed.mode === "draw" && changes[0]?.kind !== "stroke") setTool("select");
   run(() => saveElements(changes));
 });
@@ -1218,7 +1502,7 @@ function cancelGesture(release = true) {
   lastObjectTap = null;
   const active = gesture; gesture = null;
   if (release && active) releasePointer(active.pointerId);
-  if (active?.mode === "marquee") selected = active.baseSelection;
+  if (active?.mode === "marquee" || active?.mode === "lasso") selected = active.baseSelection;
   render(); updateInspector();
 }
 function endCancelledPointer(event: PointerEvent) {
@@ -1241,7 +1525,8 @@ for (const name of ["touchstart", "touchmove", "gesturestart", "gesturechange"])
   canvas.addEventListener(name, (event) => { if (currentBoard) event.preventDefault(); }, { passive: false });
 }
 canvas.addEventListener("wheel", (event) => { event.preventDefault(); zoom(Math.exp(-event.deltaY * .0015), screenPoint(event)); }, { passive: false });
-canvas.addEventListener("pointerleave", () => { if (!gesture) lastPresencePoint = null; });
+canvas.addEventListener("pointerleave", () => { if (!gesture) lastPresencePoint = null; el("tool-cursor").setAttribute("visibility", "hidden"); });
+canvas.addEventListener("pointerenter", () => el("tool-cursor").removeAttribute("visibility"));
 async function sendPresence() {
   if (!currentBoard || !user || !lastPresencePoint || presencePending || document.hidden) return;
   const boardId = currentBoard.id, point = lastPresencePoint; lastPresenceSent = Date.now(); presencePending = true;
@@ -1257,7 +1542,7 @@ textInput.addEventListener("input", () => { inspectorDirty = true; });
 el("apply-text").addEventListener("click", () => run(async () => {
   const current = singleSelected(); if (!current || !currentBoard || busy) return;
   if (current.version !== inspectorVersion && !confirm(`Dieses Objekt wurde inzwischen geändert.\nAktueller Servertext:\n${current.text}\n\nDeinen Textentwurf stattdessen speichern?`)) return;
-  await saveElements([{ ...current, text: textInput.value }]); inspectorDirty = false; updateInspector(true);
+  await saveElements([editedText(current, textInput.value)]); inspectorDirty = false; updateInspector(true);
 }));
 for (const color of [...COLORS, "#263a34", "#e05252", "#3d73d9"]) {
   const button = document.createElement("button"); button.className = "color"; button.dataset.color = color;
@@ -1337,7 +1622,13 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 el("image-button").addEventListener("click", () => el<HTMLInputElement>("image-file").click());
 el("image-file").addEventListener("change", () => run(async () => {
   const input = el<HTMLInputElement>("image-file"), file = input.files?.[0]; input.value = "";
-  if (!file || !currentBoard) return;
+  if (file) await insertImage(file);
+}));
+async function insertImage(file: File) {
+  if (!currentBoard || presentation) return;
+  if (busy || gesture || pendingInk.size) throw new Error("Bitte zuerst die laufende Änderung und alle Striche speichern.");
+  if (inlineEdit) await finishInlineEdit();
+  if (!discardDraft()) return;
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) throw new Error("Bitte PNG, JPEG oder WebP bis 10 MiB auswählen.");
   const boardId = currentBoard.id;
   const data = await new Promise<string>((resolve, reject) => {
@@ -1359,7 +1650,23 @@ el("image-file").addEventListener("change", () => run(async () => {
   const { w, h } = size(), element = newElement("image", { x: view.x + w / view.zoom / 2 - 180, y: view.y + h / view.zoom / 2 - 120 });
   element.w = Math.max(20, Math.min(480, raster.width)); element.h = Math.max(20, element.w * raster.height / raster.width); element.imageData = imageData;
   parseElement(element); await saveElements([element]); choose(new Set([element.id])); setTool("select");
-}));
+}
+document.addEventListener("paste", (event) => {
+  const target = event.target;
+  if (!currentBoard || presentation || (target instanceof HTMLElement && (target.matches("input, textarea, select") || target.isContentEditable))) return;
+  const image = [...(event.clipboardData?.items ?? [])].find((item) => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile();
+  if (image) { event.preventDefault(); run(() => insertImage(image)); }
+  else if (clipboard.length) { event.preventDefault(); run(pasteSelection); }
+});
+document.addEventListener("copy", (event) => {
+  const target = event.target;
+  if (!currentBoard || presentation || !selected.size || (target instanceof HTMLElement && (target.matches("input, textarea, select") || target.isContentEditable))) return;
+  try {
+    copySelection();
+    event.clipboardData?.setData("text/plain", "UniBoard-Auswahl");
+    event.preventDefault();
+  } catch (error) { report(error); }
+});
 el("png-export").addEventListener("click", () => run(async () => {
   if (pendingInk.size) throw new Error("Bitte vor dem PNG-Export die ausstehenden Striche speichern.");
   if (!currentBoard || busy) return;
@@ -1393,11 +1700,9 @@ document.addEventListener("keydown", (event) => {
   if (event.code === "Space") { space = true; event.preventDefault(); return; }
   if (event.ctrlKey || event.metaKey) {
     const key = event.key.toLowerCase();
-    if (["z", "y", "c", "v", "d", "g", "a"].includes(key)) event.preventDefault();
+    if (["z", "y", "d", "g", "a"].includes(key)) event.preventDefault();
     if (key === "z") run(() => historyAction(event.shiftKey));
     else if (key === "y") run(() => historyAction(true));
-    else if (key === "c") { try { copySelection(); } catch (error) { report(error); } }
-    else if (key === "v") run(pasteSelection);
     else if (key === "d") run(async () => { copySelection(); await pasteSelection(); });
     else if (key === "g") run(() => groupSelection(event.shiftKey));
     else if (key === "a") choose(new Set(elements.keys()));

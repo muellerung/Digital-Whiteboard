@@ -112,41 +112,66 @@
         <defs>
           <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#d9ddd9"/></pattern>
           <marker id="arrow-tip" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#34473f"/></marker>
+          <clipPath id="presentation-clip"><rect id="presentation-clip-rect"></rect></clipPath>
         </defs>
         <rect id="background" fill="url(#grid)"></rect>
         <g id="elements"></g>
         <path id="ink-preview" fill="none" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"></path>
         <g id="selection"></g>
         <g id="presence-layer" pointer-events="none"></g>
+        <circle id="tool-cursor" fill="#ffffff44" stroke="#263a34" stroke-width="1" vector-effect="non-scaling-stroke" pointer-events="none" hidden></circle>
       </svg>
       <div id="toolbar" class="toolbar" role="toolbar" aria-label="Zeichenwerkzeuge" hidden>
         <button id="toolbar-grip" class="tool toolbar-grip" title="Werkzeugleiste ziehen; Pfeiltasten zum Verschieben; Doppelklick zum Zurücksetzen" aria-label="Werkzeugleiste verschieben"><span>⠿</span></button>
         <button id="undo" class="tool" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" disabled><span>↶</span></button>
         <button id="redo" class="tool" title="Wiederholen (Strg+Umschalt+Z)" aria-label="Wiederholen" disabled><span>↷</span></button>
         <div class="tool-divider"></div>
-        <button data-tool="select" class="tool active" title="Auswählen (V)" aria-label="Auswählen" aria-pressed="true"><span>↖</span></button>
+        <button data-tool="select" class="tool active" title="Auswählen (V)" aria-label="Auswählen" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M5 3v17l5-5 4 7 3-2-4-7h7Z"/></svg></button>
+        <button data-tool="lasso" class="tool" title="Freihändige Polygonauswahl" aria-label="Polygonauswahl" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m3 6 12-3 6 10-8 8-10-6Z" fill="none" stroke="currentColor" stroke-dasharray="3 2" stroke-width="2"/></svg></button>
         <div class="tool-divider"></div>
         <button data-tool="sticky" class="tool" title="Haftnotiz (N)" aria-label="Haftnotiz" aria-pressed="false"><span class="sticky-icon"></span></button>
         <button data-tool="text" class="tool" title="Text (T)" aria-label="Text" aria-pressed="false"><span class="text-icon">T</span></button>
         <button data-tool="rectangle" class="tool" title="Rechteck (S)" aria-label="Rechteck" aria-pressed="false"><span>▢</span></button>
         <button data-tool="ellipse" class="tool" title="Ellipse (O)" aria-label="Ellipse" aria-pressed="false"><span>○</span></button>
-        <button data-tool="arrow" class="tool" title="Pfeil (L)" aria-label="Pfeil" aria-pressed="false"><span>↗</span></button>
+        <button data-tool="arrow" class="tool" title="Pfeil ohne Einrasten (L)" aria-label="Pfeil" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20 20 4M9 4h11v11" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
         <button data-tool="stroke" class="tool" title="Stift (P)" aria-label="Stift" aria-pressed="false"><span>✎</span></button>
-        <button data-tool="eraser" class="tool" title="Radierer – ganze Striche (E)" aria-label="Radierer" aria-pressed="false"><span>◩</span></button>
+        <button data-tool="eraser" class="tool" title="Strichradierer – ganze Striche (E)" aria-label="Radierer" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m3 14 10-11 8 7-10 11H8Zm5-6 8 7M12 21h10" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button data-tool="point-eraser" class="tool" title="Punktradierer – nur berührte Strichteile" aria-label="Punktradierer" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M1 12h4m14 0h4" stroke="currentColor" stroke-width="2"/></svg></button>
         <button data-tool="frame" class="tool" title="Rahmen (F)" aria-label="Rahmen" aria-pressed="false"><span>▣</span></button>
+        <button data-tool="presentation" class="tool" title="Präsentationsrahmen (16:9)" aria-label="Präsentationsrahmen" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 3h20v13H2ZM12 16v6m-5 0 5-6 5 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
         <div class="tool-divider"></div>
-        <button id="delete-element" class="tool" title="Auswahl löschen (Entf)" aria-label="Auswahl löschen" disabled><span>⌫</span></button>
+        <button id="delete-element" class="tool" title="Ausgewählte Objekte löschen (Entf)" aria-label="Auswahl löschen" disabled><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M9 9v9m6-9v9" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       </div>
       <div id="drawing-options" class="drawing-options" hidden>
         <div id="ink-presets" class="ink-presets" role="group" aria-label="Stiftfarben"></div>
         <label>Stiftfarbe<input id="ink-color" type="color" value="#263a34"></label>
-        <label>Strichstärke<select id="ink-width"><option value="2">Fein · 2 px</option><option value="4" selected>Mittel · 4 px</option><option value="8">Breit · 8 px</option></select></label>
+        <div id="width-controls" class="width-controls" role="group" aria-label="Strichstärke">
+          <button data-width="2" aria-label="Strichstärke 2 Pixel" aria-pressed="false"><i></i><small>2</small></button>
+          <button data-width="4" aria-label="Strichstärke 4 Pixel" aria-pressed="true"><i></i><small>4</small></button>
+          <button data-width="8" aria-label="Strichstärke 8 Pixel" aria-pressed="false"><i></i><small>8</small></button>
+          <label>Eigene Stärke <output id="custom-width-value">4 px</output><input id="custom-width" type="range" min="1" max="40" step="1" value="4"></label>
+          <select id="ink-width" hidden aria-label="Aktuelle Strichstärke"><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option><option value="4" data-custom>Eigene Stärke</option></select>
+        </div>
+        <label id="eraser-controls" hidden>Radierergröße<select id="eraser-size"><option value="10">Klein · 10 px</option><option value="24" selected>Mittel · 24 px</option><option value="48">Groß · 48 px</option></select></label>
         <button id="toggle-eraser" class="quiet" title="Stift / Radierer wechseln (E / P)" aria-pressed="false">Radierer</button>
         <span id="drawing-description">Zeichnen mit Maus, Finger oder Stift. Zwei Finger bewegen und zoomen.</span>
       </div>
-      <textarea id="inline-editor" class="inline-editor" maxlength="2000" aria-label="Objekttext direkt bearbeiten" hidden></textarea>
+      <div id="object-toolbar" class="object-toolbar" role="toolbar" aria-label="Text und Notiz formatieren" hidden>
+        <span class="font-name">Arial</span>
+        <label>Größe<input id="text-size" type="number" min="6" max="200" step="1" value="16" aria-label="Schriftgröße"></label>
+        <button id="text-auto" title="Text automatisch an Notizgröße anpassen" aria-pressed="true">Auto</button>
+        <button id="text-bold" title="Ausgewählten Text fett darstellen" aria-label="Fett" aria-pressed="false"><b>B</b></button>
+        <button id="text-italic" title="Ausgewählten Text kursiv darstellen" aria-label="Kursiv" aria-pressed="false"><i>I</i></button>
+        <input id="object-color" type="color" aria-label="Objektfarbe" value="#fff0a6">
+        <label>Folie<input id="slide-number" type="number" min="1" max="2000" value="1" aria-label="Foliennummer"></label>
+        <button id="object-comment" title="Kommentar schreiben" aria-label="Kommentar schreiben">💬</button>
+      </div>
+      <textarea id="inline-editor" class="inline-editor" maxlength="2000" placeholder="XXX" aria-label="Objekttext direkt bearbeiten" hidden></textarea>
+      <aside id="note-comments" class="note-comments" aria-label="Notizkommentare" hidden></aside>
+      <aside id="comment-hover" class="comment-hover" role="tooltip" hidden></aside>
       <div id="canvas-hint" class="canvas-hint" hidden>Ideen brauchen Platz. Klick auf eine Haftnotiz, um loszulegen.</div>
       <div id="view-controls" class="view-controls" hidden>
+        <button id="view-grip" title="Zoomleiste verschieben" aria-label="Zoomleiste verschieben">⠿</button>
         <button id="zoom-out" title="Verkleinern" aria-label="Verkleinern">−</button>
         <output id="zoom-level">100 %</output>
         <button id="zoom-in" title="Vergrößern" aria-label="Vergrößern">+</button>
@@ -214,15 +239,16 @@
       <dt>Mausrad / Trackpad</dt><dd>Zoomen am Mauszeiger</dd>
       <dt>Zwei Finger</dt><dd>In jedem Werkzeug verschieben und durch Zusammen-/Auseinanderziehen zoomen</dd>
       <dt>Stift und Handballen</dt><dd>Während Stifteingabe werden Touchkontakte unterdrückt. Nach erkanntem Stift werden einzelne Finger ignoriert; zwei neu aufgesetzte Finger bewegen und zoomen sofort nach Abheben des Stifts.</dd>
-      <dt>Präsentieren</dt><dd>Rahmen in Erstellreihenfolge zeigen. Pfeiltasten oder Schaltflächen blättern; Beenden/Esc stellt die Arbeitsansicht wieder her. Vollbild ist optional.</dd>
-      <dt>Doppelklick</dt><dd>Notiz-/Objekttext direkt bearbeiten; Verlassen speichert, Esc verwirft, Strg+Enter speichert</dd>
+      <dt>Präsentieren</dt><dd>Separate 16:9-Präsentationsrahmen nach Foliennummer zeigen, nur ihr Ausschnitt ist sichtbar. Pfeiltasten oder Schaltflächen blättern; Beenden/Esc stellt die Arbeitsansicht wieder her. Vollbild ist optional.</dd>
+      <dt>Klick / Doppelklick</dt><dd>Notizen mit einem Klick, andere Texte mit Doppelklick direkt bearbeiten; Verlassen speichert, Esc verwirft, Strg+Enter speichert. Ziehen verschiebt weiterhin.</dd>
       <dt>Entf / Rücktaste</dt><dd>Ausgewähltes Objekt löschen</dd>
       <dt>Esc</dt><dd>Auswahl aufheben, Auswahlwerkzeug aktivieren</dd>
     </dl>
     <p>Die Werkzeugleiste lässt sich am Griff verschieben (auch mit Pfeiltasten). Doppelklick auf den Griff setzt sie zurück. „Projekte“ und „Eigenschaften“ blenden Seitenleisten aus und ein. Die Board-Suche springt zu Treffern; Vorlagen fügen bearbeitbare Haftnotizen und Rahmen ein.</p>
-    <p>Gesperrte Objekte bleiben auswählbar und kommentierbar, sind aber erst nach dem Entsperren veränderbar. Jede Person kann entsperren; dies ist keine Zugriffsbeschränkung. Angedockte Pfeile folgen ihren Zielen weiterhin. Rahmen bleiben auch bei Ebenenänderungen hinter anderen Objekten.</p>
+    <p>Neue Objekte liegen über bestehenden. Normale Rahmen bewegen nur vollständig enthaltene Objekte auf höheren Ebenen mit. Ein Rahmen über bestehender Handschrift nimmt sie nicht mit; auf den Rahmen verschobene Inhalte dagegen schon. Präsentationsrahmen bewegen sich immer allein und bleiben im Format 16:9.</p>
     <p>Striche erscheinen sofort und werden im Hintergrund gespeichert, ohne das Weiterschreiben zu blockieren. Erst „Auf eurem Server gespeichert“ bestätigt die Speicherung. Bei Fehlern erneut versuchen oder „Ungespeicherte Striche sichern“ nutzen. Der Puffer liegt nur im Arbeitsspeicher dieses Tabs und geht beim Schließen oder Absturz verloren. Bei gleichzeitigen Änderungen am selben Objekt wird ein Konflikt gemeldet, statt Änderungen still zu überschreiben.</p>
-    <p>Pfeile docken beim Aufziehen an Formen, Bilder und Rahmen an. Rahmen nehmen beim Verschieben die vollständig enthaltenen Objekte mit. Der Radierer entfernt ganze Freihandstriche; Rückgängig stellt sie wieder her.</p>
+    <p>Pfeile werden ohne Einrasten erzeugt. Vorhandene angedockte Pfeile bleiben kompatibel. Der Strichradierer entfernt ganze Striche, der Punktradierer nur berührte Strichteile, jeweils in drei Größen. Rückgängig stellt sie wieder her. Handschrift vollständig auf einer Notiz gehört zur Notiz und bewegt/skaliert sich mit ihr.</p>
+    <p>Die kleine Zeile über dem Objekt bietet Arial, Größe, Fett, Kursiv und Farbe. In der direkten Bearbeitung gilt die Formatierung für den markierten Text, ohne Markierung für das ganze Objekt. Notizen passen Text automatisch ein; eine feste Größe oder „Auto“ überschreibt dies. Kommentare erscheinen beim Überfahren. Polygonauswahl: das Lasso-Werkzeug verwenden und einen Bereich umfahren. Mehrfachauswahl gemeinsam am äußeren Eckpunkt proportional skalieren. Gruppen lassen sich verschachteln; Aufheben entfernt nur die äußere Gruppe. Bilder mit Strg+V direkt aus der Zwischenablage einfügen.</p>
     <p>Rückgängig betrifft eigene Objektänderungen in diesem Tab (bis zu 100 Schritte / 16 MiB); Verlauf wird bei Boardwechsel oder Neuladen geleert. Fremde Änderungen werden nicht still überschrieben. Kommentare und Timer sind nicht Teil des Objektverlaufs. Import erzeugt ein neues Board. JSON enthält auch eingebettete Bilder und Kommentare, aber keine Konten.</p>
     <div class="dialog-actions"><button data-close="help-dialog" class="primary">Alles klar</button></div>
   </dialog>

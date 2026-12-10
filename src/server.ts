@@ -255,6 +255,13 @@ export async function createApplication(options: Options = {}) {
     }
     if (next.size > MAX_ELEMENTS) throw new HttpError(409, `Maximal ${MAX_ELEMENTS} Objekte pro Board.`);
     for (const element of next.values()) {
+      if (!element.parentId || next.has(element.parentId) || !changes.some((change) => change.id === element.parentId && !change.element)) continue;
+      const detached = { ...element, version: updates.get(element.id)?.version ?? element.version + 1 };
+      delete detached.parentId;
+      next.set(detached.id, detached);
+      updates.set(detached.id, { id: detached.id, version: detached.version, element: detached });
+    }
+    for (const element of next.values()) {
       if (element.kind !== "arrow") continue;
       let candidate = { ...element };
       for (const field of ["startBinding", "endBinding"] as const) {
@@ -521,6 +528,7 @@ export async function createApplication(options: Options = {}) {
         "/client.js": [join(root, "dist", "client.js"), "text/javascript; charset=utf-8"],
         "/model.js": [join(root, "dist", "model.js"), "text/javascript; charset=utf-8"],
         "/geometry.js": [join(root, "dist", "geometry.js"), "text/javascript; charset=utf-8"],
+        "/whiteboard.js": [join(root, "dist", "whiteboard.js"), "text/javascript; charset=utf-8"],
         "/input.js": [join(root, "dist", "input.js"), "text/javascript; charset=utf-8"]
       };
       if (path === "/favicon.ico") { res.writeHead(204); res.end(); return; }

@@ -316,6 +316,7 @@ test("full-size exports remain importable, including escaped maximum-length text
 
 test("atomic multi-object edits, anchored arrows, deletion and conflict-safe restoration", async (t) => {
   const app = await start(t), cookie = await app.admin();
+  assert.equal((await fetch(app.url + "/whiteboard.js")).status, 200);
   const board = (await app.request("/api/boards", "POST", { name: "Werkzeuge" }, cookie)).body.board;
   const path = `/api/boards/${board.id}`;
   const left = { ...fixture("left"), groupId: "group-1" }, right = { ...fixture("right"), x: 410, groupId: "group-1" };
@@ -424,17 +425,40 @@ test("locked objects reject edits and deletes atomically until explicitly unlock
   assert.equal(persisted.zIndex, 12);
 });
 
-test("layer ordering and locks round-trip through imports, with frames staying behind content", () => {
+test("layer ordering and locks round-trip through imports, including frames", () => {
   const frame = { ...fixture("frame"), kind: "frame", zIndex: 100 };
   const back = { ...fixture("back"), zIndex: -5 }, front = { ...fixture("front"), zIndex: 5, locked: true };
   const normal = fixture("normal");
   const parsed = parseImport({ format: "uniboard", version: 2, name: "Ebenen", elements: [front, normal, frame, back] });
-  assert.deepEqual(orderedElements(parsed.elements).map((element) => element.id), ["frame", "back", "normal", "front"]);
+  assert.deepEqual(orderedElements(parsed.elements).map((element) => element.id), ["back", "normal", "front", "frame"]);
   assert.equal(parsed.elements[0].locked, true);
   for (const invalid of [{ locked: "true" }, { zIndex: Infinity }, { zIndex: 1.5 }, { zIndex: 1_000_000_001 }]) {
     assert.throws(() => parseElement({ ...normal, ...invalid }));
   }
   assert.equal(parseImport({ format: "uniboard", version: 1, name: "Alt", elements: [normal] }).elements[0].locked, undefined);
+});
+
+test("text formats, nested groups, note ink and presentation frames persist atomically", async (t) => {
+  const app = await start(t), cookie = await app.admin();
+  const created = await app.request("/api/boards", "POST", { name: "Professor" }, cookie);
+  const path = `/api/boards/${created.body.board.id}`;
+  const note = { ...fixture("note"), zIndex: 3, groupId: "outer", groupPath: ["outer", "inner"],
+    fontSize: 24, bold: true, textStyles: [{ start: 0, end: 4, italic: true, fontSize: 28 }] };
+  const ink = { ...fixture("ink"), kind: "stroke", parentId: "note", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }], zIndex: 4 };
+  const slide = { ...fixture("slide"), kind: "presentation", w: 640, h: 360, slideNumber: 2 };
+  const result = await app.request(`${path}/changes`, "POST", { changes: [note, ink, slide].map((element) =>
+    ({ id: element.id, expectedVersion: 0, element })) }, cookie);
+  assert.equal(result.status, 200);
+  await app.restart();
+  const login = await app.request("/api/login", "POST", { username: "admin", password });
+  const snapshot = (await app.request(path, "GET", undefined, login.cookie)).body;
+  assert.deepEqual(snapshot.elements.find((element) => element.id === "note").textStyles, note.textStyles);
+  assert.deepEqual(snapshot.elements.find((element) => element.id === "note").groupPath, note.groupPath);
+  assert.equal(snapshot.elements.find((element) => element.id === "ink").parentId, "note");
+  assert.equal(snapshot.elements.find((element) => element.id === "slide").slideNumber, 2);
+  const deleted = await app.request(`${path}/changes`, "POST", { changes: [{ id: "note", expectedVersion: 1, element: null }] }, login.cookie);
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.body.updates.find((update) => update.id === "ink").element.parentId, undefined);
 });
 
 test("shared timer persists and authenticated cursor presence disappears on logout", async (t) => {

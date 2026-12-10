@@ -3,10 +3,11 @@ export const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 1024 * 1024;
 export const MAX_POINTS = 4096;
 export const COLORS = ["#fff0a6", "#fbd2e0", "#cfebdf", "#cdddff", "#e7dafa", "#ffffff"];
-export const KINDS = ["sticky", "text", "rectangle", "ellipse", "arrow", "stroke", "frame", "image"] as const;
+export const KINDS = ["sticky", "text", "rectangle", "ellipse", "arrow", "stroke", "frame", "presentation", "image"] as const;
 export type Kind = (typeof KINDS)[number];
 export interface Point { x: number; y: number }
 export interface Binding { elementId: string; side: "top" | "right" | "bottom" | "left" }
+export interface TextStyle { start: number; end: number; fontSize?: number; bold?: boolean; italic?: boolean }
 
 export interface BoardElement {
   id: string;
@@ -21,6 +22,13 @@ export interface BoardElement {
   locked?: boolean;
   zIndex?: number;
   groupId?: string;
+  groupPath?: string[];
+  parentId?: string;
+  fontSize?: number;
+  bold?: boolean;
+  italic?: boolean;
+  textStyles?: TextStyle[];
+  slideNumber?: number;
   points?: Point[];
   strokeWidth?: number;
   imageData?: string;
@@ -116,6 +124,53 @@ export function parseElement(value: unknown): BoardElement {
     if (!validId(value.groupId)) throw new Error("Ungueltige Gruppe.");
     result.groupId = value.groupId;
   }
+  if (value.groupPath !== undefined) {
+    if (!Array.isArray(value.groupPath) || value.groupPath.length < 1 || value.groupPath.length > 32 ||
+        !value.groupPath.every(validId) || new Set(value.groupPath).size !== value.groupPath.length ||
+        value.groupPath[0] !== result.groupId) throw new Error("Ungueltige Gruppenverschachtelung (maximal 32 Ebenen).");
+    result.groupPath = [...value.groupPath];
+  }
+  if (kind === "presentation") {
+    if (result.groupId || Math.abs(w / h - 16 / 9) > .001) throw new Error("Praesentationsrahmen muessen ungruppiert im Format 16:9 sein.");
+    if (value.slideNumber !== undefined) {
+      if (typeof value.slideNumber !== "number" || !Number.isSafeInteger(value.slideNumber) || value.slideNumber < 1 || value.slideNumber > MAX_ELEMENTS) {
+        throw new Error("Foliennummer muss zwischen 1 und 2000 liegen.");
+      }
+      result.slideNumber = value.slideNumber;
+    }
+  }
+  if (value.parentId !== undefined) {
+    if (kind !== "stroke" || !validId(value.parentId) || value.parentId === id) throw new Error("Ungueltige Notizzuordnung.");
+    result.parentId = value.parentId;
+  }
+  const fontSize = (size: unknown) => {
+    if (typeof size !== "number" || !Number.isFinite(size) || size < 6 || size > 200) throw new Error("Schriftgroesse muss zwischen 6 und 200 liegen.");
+    return size;
+  };
+  if (value.fontSize !== undefined) result.fontSize = fontSize(value.fontSize);
+  for (const field of ["bold", "italic"] as const) {
+    if (value[field] !== undefined) {
+      if (typeof value[field] !== "boolean") throw new Error("Textformat muss ein Wahrheitswert sein.");
+      result[field] = value[field];
+    }
+  }
+  if (value.textStyles !== undefined) {
+    if (!Array.isArray(value.textStyles) || value.textStyles.length > 2000) throw new Error("Zu viele Textformatierungen.");
+    result.textStyles = value.textStyles.map((style: unknown) => {
+      if (!isRecord(style) || !Number.isInteger(style.start) || !Number.isInteger(style.end) ||
+          typeof style.start !== "number" || typeof style.end !== "number" ||
+          style.start < 0 || style.end <= style.start || style.end > text.length) throw new Error("Ungueltiger Textbereich.");
+      const parsed: TextStyle = { start: style.start, end: style.end };
+      if (style.fontSize !== undefined) parsed.fontSize = fontSize(style.fontSize);
+      for (const field of ["bold", "italic"] as const) {
+        if (style[field] !== undefined) {
+          if (typeof style[field] !== "boolean") throw new Error("Ungueltiges Textformat.");
+          parsed[field] = style[field];
+        }
+      }
+      return parsed;
+    });
+  }
   if (value.strokeWidth !== undefined) {
     if (typeof value.strokeWidth !== "number" || !Number.isFinite(value.strokeWidth) || value.strokeWidth < 1 || value.strokeWidth > 40) {
       throw new Error("Strichstaerke muss zwischen 1 und 40 liegen.");
@@ -149,7 +204,6 @@ export function parseElement(value: unknown): BoardElement {
 
 export function orderedElements(elements: Iterable<BoardElement>): BoardElement[] {
   return [...elements].sort((a, b) => {
-    if ((a.kind === "frame") !== (b.kind === "frame")) return a.kind === "frame" ? -1 : 1;
     return (a.zIndex ?? 0) - (b.zIndex ?? 0) ||
       (a.kind === "frame" && b.kind === "frame" ? b.w * b.h - a.w * a.h : 0);
   });
@@ -168,10 +222,11 @@ export function parseComment(value: unknown): BoardComment {
 }
 export function validateBindings(elements: Map<string, BoardElement>) {
   for (const element of elements.values()) {
+    if (element.parentId && elements.get(element.parentId)?.kind !== "sticky") throw new Error("Zugehoeriger Notizzettel fehlt.");
     for (const binding of [element.startBinding, element.endBinding]) {
       if (!binding) continue;
       const target = elements.get(binding.elementId);
-      if (!target || target.kind === "arrow" || target.kind === "stroke") throw new Error("Pfeil-Andockziel fehlt oder ist ungeeignet.");
+      if (!target || target.kind === "arrow" || target.kind === "stroke" || target.kind === "presentation") throw new Error("Pfeil-Andockziel fehlt oder ist ungeeignet.");
     }
   }
 }
