@@ -1,6 +1,21 @@
 import type { BoardElement, Point, TextStyle } from "./model.js";
 import { bounds, contains, distance } from "./geometry.js";
 
+export function textBounds(element: BoardElement) {
+  if (element.kind === "ellipse") {
+    const w = Math.max(1, (element.w - 16) / Math.SQRT2), h = Math.max(1, (element.h - 16) / Math.SQRT2);
+    return { x: (element.w - w) / 2, y: (element.h - h) / 2, w, h };
+  }
+  return { x: 16, y: 8, w: Math.max(1, element.w - 32), h: Math.max(1, element.h - 16) };
+}
+export function shapeContainsPoint(element: BoardElement, point: Point) {
+  if (element.kind === "ellipse") {
+    return ((point.x - element.x - element.w / 2) / (element.w / 2)) ** 2 +
+      ((point.y - element.y - element.h / 2) / (element.h / 2)) ** 2 <= 1;
+  }
+  const b = bounds(element);
+  return point.x >= b.x && point.x <= b.x + b.w && point.y >= b.y && point.y <= b.y + b.h;
+}
 export function movesWith(container: BoardElement, child: BoardElement, map: Map<string, BoardElement>) {
   if (container.kind === "presentation" || child.kind === "presentation" || child.id === container.id) return false;
   if (child.parentId === container.id) return true;

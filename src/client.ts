@@ -1,7 +1,7 @@
-import { COLORS, MAX_ELEMENTS, MAX_IMAGE_BYTES, MAX_IMPORT_BYTES, MAX_POINTS, isRecord, orderedElements, parseElement, parseImport } from "./model.js";
+import { COLORS, MAX_ELEMENTS, MAX_IMAGE_BYTES, MAX_IMPORT_BYTES, MAX_POINTS, isNoteLike, isRecord, orderedElements, parseElement, parseImport } from "./model.js";
 import type { Board, BoardComment, BoardElement, ElementChange, ElementUpdate, Kind, Point, Presence, TimerState, User } from "./model.js";
 import { bounds, contains, distance, resolveArrow, strokeHit, unionBounds } from "./geometry.js";
-import { editedText, eraseStroke, groupPath, movesWith, normalizeStroke, polygonContains, regroup } from "./whiteboard.js";
+import { editedText, eraseStroke, groupPath, movesWith, normalizeStroke, polygonContains, regroup, shapeContainsPoint, textBounds } from "./whiteboard.js";
 import { BoardInput, transformView } from "./input.js";
 import type { Contact, View } from "./input.js";
 
@@ -80,6 +80,7 @@ const inkWidth = () => Number(el<HTMLSelectElement>("ink-width").value);
 let nextLayer = 0, hoveredId: string | null = null;
 const eraserRadius = () => Number(el<HTMLSelectElement>("eraser-size").value) / 2;
 const objectToolbar = el("object-toolbar");
+const objectColors = [...COLORS, "#263a34", "#e05252", "#3d73d9"];
 const snap = (value: number) => el<HTMLInputElement>("snap-grid").checked ? Math.round(value / 24) * 24 : value;
 
 function notify(message: string, success = false) {
@@ -391,20 +392,25 @@ function drawElement(original: BoardElement, map: Map<string, BoardElement>): SV
     if (kind === "sticky") group.append(svgEl("path", { d: `M${w - 16},${h} L${w},${h - 16} L${w - 16},${h - 16} Z`, fill: "#263a3420" }));
   }
   const clipId = `clip-${id}`, clip = svgEl("clipPath", { id: clipId });
-  clip.append(svgEl("rect", { x: 10, y: 8, width: Math.max(1, w - 20), height: Math.max(1, h - 16) })); group.append(clip);
+  if (kind === "ellipse") clip.append(svgEl("ellipse", { cx: w / 2, cy: h / 2, rx: Math.max(1, w / 2 - 8), ry: Math.max(1, h / 2 - 8) }));
+  else clip.append(svgEl("rect", { x: 10, y: 8, width: Math.max(1, w - 20), height: Math.max(1, h - 16) }));
+  group.append(clip);
   const fontSize = elementFontSize(element), layout = layoutText(element, fontSize);
+  const box = textBounds(element), centered = kind === "ellipse";
   const textNode = svgEl("text", { fill: kind === "text" && color !== "#ffffff" ? color : "#304039",
     "font-size": fontSize, "font-weight": element.bold ? 700 : 400, "font-style": element.italic ? "italic" : "normal",
-    "font-family": "Arial, sans-serif", "clip-path": `url(#${clipId})` });
-  let baseline = 8;
+    "font-family": "Arial, sans-serif", "clip-path": `url(#${clipId})`, "text-anchor": centered ? "middle" : "start" });
+  const totalHeight = layout.reduce((sum, line) => sum + line.height, 0);
+  let baseline = box.y + (centered ? (box.h - totalHeight) / 2 : 0);
   for (const line of layout) {
     baseline += line.height;
-    const span = svgEl("tspan", { x: 16, y: baseline - line.height * .2 });
+    const span = svgEl("tspan", { x: centered ? w / 2 : box.x, y: baseline - line.height * .2 });
     appendStyledText(span, element, text.slice(line.start, line.end), line.start);
     textNode.append(span);
   }
-  if (kind === "sticky" && !text) {
-    const placeholder = svgEl("tspan", { x: 16, y: 8 + fontSize, opacity: .45 }); placeholder.textContent = "XXX"; textNode.append(placeholder);
+  if (isNoteLike(element) && !text) {
+    const placeholder = svgEl("tspan", { x: centered ? w / 2 : box.x, y: centered ? h / 2 + fontSize * .3 : box.y + fontSize, opacity: .45 });
+    placeholder.textContent = "XXX"; textNode.append(placeholder);
   }
   group.append(textNode); return group;
 }
@@ -421,19 +427,20 @@ function styleAt(element: BoardElement, index: number, base = elementFontSize(el
 function layoutText(element: BoardElement, base: number) {
   if (!measurement) throw new Error("Textmessung wird vom Browser nicht unterstützt.");
   const lines: { start: number; end: number; height: number }[] = [];
+  const maxWidth = textBounds(element).w;
   let start = 0, width = 0, height = base * 1.25;
   for (let index = 0; index < element.text.length; index++) {
     const char = element.text[index]!, style = styleAt(element, index, base);
     measurement.font = `${style.italic ? "italic " : ""}${style.bold ? "bold " : ""}${style.fontSize}px Arial`;
     const advance = measurement.measureText(char).width;
-    if (char !== "\n" && width + advance > Math.max(1, element.w - 32) && index > start) {
+    if (char !== "\n" && width + advance > maxWidth && index > start) {
       const space = element.text.lastIndexOf(" ", index);
       if (space > start) {
         lines.push({ start, end: space, height }); start = space + 1; index = start - 1; width = 0; height = base * 1.25;
         continue;
       }
     }
-    if (char === "\n" || (width + advance > Math.max(1, element.w - 32) && index > start)) {
+    if (char === "\n" || (width + advance > maxWidth && index > start)) {
       lines.push({ start, end: index, height }); start = char === "\n" ? index + 1 : index; width = 0; height = base * 1.25;
     }
     if (char !== "\n") { width += advance; height = Math.max(height, style.fontSize * 1.25); }
@@ -443,11 +450,12 @@ function layoutText(element: BoardElement, base: number) {
 }
 function elementFontSize(element: BoardElement): number {
   if (element.fontSize !== undefined) return element.fontSize;
-  if (element.kind !== "sticky") return element.kind === "text" ? 21 : element.kind === "frame" ? 17 : 16;
+  if (!isNoteLike(element)) return element.kind === "text" ? 21 : element.kind === "frame" ? 17 : 16;
+  const box = textBounds(element);
   let low = 6, high = Math.min(64, Math.max(6, Math.min(element.w / 4, element.h / 3)));
   for (let iteration = 0; iteration < 9; iteration++) {
     const middle = (low + high) / 2;
-    if (layoutText({ ...element, text: element.text || "XXX" }, middle).reduce((sum, line) => sum + line.height, 0) <= element.h - 16) low = middle;
+    if (layoutText({ ...element, text: element.text || "XXX" }, middle).reduce((sum, line) => sum + line.height, 0) <= box.h) low = middle;
     else high = middle;
   }
   return Math.floor(low * 10) / 10;
@@ -483,6 +491,7 @@ function scheduleInkPreview() {
 function render() {
   updateView();
   const displayed = new Map(elements);
+  if (inlineEdit) displayed.set(inlineEdit.original.id, inlineEdit.original);
   for (const [id, stroke] of pendingInk) displayed.set(id, stroke);
   for (const [id, preview] of gesture?.previews ?? []) {
     if (gesture?.mode !== "draw" || preview.kind !== "stroke") displayed.set(id, preview);
@@ -490,6 +499,7 @@ function render() {
   for (const id of gesture?.erased.keys() ?? []) displayed.delete(id);
   layer.replaceChildren(...ordered(displayed).filter((element) => !presentation || element.kind !== "presentation").map((element) => {
     const node = drawElement(element, displayed);
+    if (inlineEdit?.original.id === element.id && element.kind === "ellipse") node.querySelector("text")?.setAttribute("visibility", "hidden");
     if (pendingInk.has(element.id)) node.setAttribute("pointer-events", "none");
     return node;
   }));
@@ -579,15 +589,19 @@ function renderSearch() {
 function positionInlineEditor() {
   if (!inlineEdit || inlineEditor.hidden) return;
   const element = inlineEdit.original;
-  inlineEditor.style.left = `${(element.x - view.x) * view.zoom}px`;
-  inlineEditor.style.top = `${(element.y - view.y - (element.kind === "frame" || element.kind === "presentation" ? 50 : 0)) * view.zoom}px`;
-  inlineEditor.style.width = `${element.w * view.zoom}px`;
-  inlineEditor.style.height = `${(element.kind === "frame" || element.kind === "presentation" ? 46 : element.h) * view.zoom}px`;
+  const ellipse = element.kind === "ellipse", box = textBounds(element), fontSize = elementFontSize(element);
+  inlineEditor.classList.toggle("ellipse-editor", ellipse);
+  inlineEditor.style.left = `${(element.x - view.x + (ellipse ? box.x : 0)) * view.zoom}px`;
+  inlineEditor.style.top = `${(element.y - view.y + (ellipse ? box.y : 0) - (element.kind === "frame" || element.kind === "presentation" ? 50 : 0)) * view.zoom}px`;
+  inlineEditor.style.width = `${(ellipse ? box.w : element.w) * view.zoom}px`;
+  inlineEditor.style.height = `${(element.kind === "frame" || element.kind === "presentation" ? 46 : ellipse ? box.h : element.h) * view.zoom}px`;
   inlineEditor.style.fontSize = `${elementFontSize(element) * view.zoom}px`;
   inlineEditor.style.fontWeight = element.bold ? "700" : "400";
   inlineEditor.style.fontStyle = element.italic ? "italic" : "normal";
   inlineEditor.style.lineHeight = `${elementFontSize(element) * 1.25 * view.zoom}px`;
-  inlineEditor.style.padding = `${10 * view.zoom}px ${16 * view.zoom}px`;
+  const textHeight = layoutText(element, fontSize).reduce((sum, line) => sum + line.height, 0);
+  inlineEditor.style.padding = ellipse ? `${Math.max(0, (box.h - textHeight) / 2) * view.zoom}px 0 0` : `${10 * view.zoom}px ${16 * view.zoom}px`;
+  inlineEditor.style.textAlign = ellipse ? "center" : "left";
 }
 function beginInlineEdit(id: string) {
   const original = elements.get(id);
@@ -601,18 +615,19 @@ function beginInlineEdit(id: string) {
   inlineEditor.value = original.text; inlineEditor.disabled = false;
   inlineEditor.style.backgroundColor = original.kind === "text" ? "#ffffff" : original.color;
   inlineEditor.hidden = false; positionInlineEditor(); inlineEditor.focus(); inlineEditor.select();
+  render(); updateObjectToolbar();
 }
 async function finishInlineEdit() {
   const edit = inlineEdit;
   if (!edit || edit.saving) return;
   if (currentBoard?.id !== edit.boardId) throw new Error("Board wurde gewechselt. Der Text konnte nicht gespeichert werden.");
   if (sameContent(editedText(edit.original, inlineEditor.value), elements.get(edit.original.id) ?? null)) {
-    inlineEdit = null; inlineEditor.hidden = true; updateInspector(); return;
+    inlineEdit = null; inlineEditor.hidden = true; render(); updateInspector(); return;
   }
   edit.saving = true; inlineEditor.disabled = true;
   try {
     await saveElements([editedText(edit.original, inlineEditor.value)]);
-    inlineEdit = null; inlineEditor.hidden = true; inspectorDirty = false; updateInspector(true);
+    inlineEdit = null; inlineEditor.hidden = true; inspectorDirty = false; render(); updateInspector(true);
   } catch (error) {
     inlineEditor.disabled = false; inlineEditor.focus();
     throw error;
@@ -631,7 +646,7 @@ inlineEditor.addEventListener("input", () => {
 inlineEditor.addEventListener("keydown", (event) => {
   if (event.isComposing || inlineEdit?.saving) return;
   if (event.key === "Escape") {
-    event.preventDefault(); inlineEdit = null; inlineEditor.hidden = true; canvas.focus();
+    event.preventDefault(); inlineEdit = null; inlineEditor.hidden = true; render(); updateInspector(); canvas.focus();
   } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
     event.preventDefault(); run(finishInlineEdit);
   }
@@ -652,14 +667,21 @@ function updateObjectToolbar() {
   const start = inlineEdit ? inlineEditor.selectionStart : 0, style = styleAt(element, start);
   const size = el<HTMLInputElement>("text-size");
   if (document.activeElement !== size) size.value = String(style.fontSize);
-  el("text-auto").hidden = element.kind !== "sticky";
+  el("text-auto").hidden = !isNoteLike(element);
   el("text-auto").setAttribute("aria-pressed", String(element.fontSize === undefined));
   for (const field of ["bold", "italic"] as const) el(`text-${field}`).setAttribute("aria-pressed", String(style[field]));
   const slide = el<HTMLInputElement>("slide-number");
   slide.closest("label")!.hidden = element.kind !== "presentation";
   if (document.activeElement !== slide) slide.value = String(element.slideNumber ?? 1);
-  el("object-comment").hidden = element.kind !== "sticky";
+  el("object-comment").hidden = !isNoteLike(element);
   el<HTMLInputElement>("object-color").value = element.color;
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-object-color]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.objectColor === element.color));
+    button.disabled = busy > 0 || Boolean(element.locked);
+  }
+  for (const [id, disabled] of [["text-smaller", style.fontSize <= 6], ["text-larger", style.fontSize >= 200]] as const) {
+    el<HTMLButtonElement>(id).disabled = disabled || busy > 0 || Boolean(element.locked);
+  }
 }
 async function formatText(format: { fontSize?: number; bold?: boolean; italic?: boolean }, auto = false) {
   if (busy) throw new Error("Bitte zuerst die laufende Änderung speichern.");
@@ -695,6 +717,11 @@ objectToolbar.addEventListener("focusout", (event) => {
   run(finishInlineEdit);
 });
 el("text-size").addEventListener("change", () => run(() => formatText({ fontSize: Number(el<HTMLInputElement>("text-size").value) })));
+for (const [id, delta] of [["text-smaller", -1], ["text-larger", 1]] as const) el(id).addEventListener("click", () => run(async () => {
+  const element = inlineEdit?.original ?? singleSelected(); if (!element) return;
+  const size = styleAt(element, inlineEdit ? inlineEditor.selectionStart : 0).fontSize;
+  await formatText({ fontSize: Math.max(6, Math.min(200, delta > 0 ? Math.floor(size) + 1 : Math.ceil(size) - 1)) });
+}));
 el("text-auto").addEventListener("click", () => run(() => formatText({}, true)));
 for (const field of ["bold", "italic"] as const) el(`text-${field}`).addEventListener("click", () => {
   const element = inlineEdit?.original ?? singleSelected(); if (!element) return;
@@ -702,12 +729,21 @@ for (const field of ["bold", "italic"] as const) el(`text-${field}`).addEventLis
   run(() => formatText({ [field]: !style[field] }));
 });
 inlineEditor.addEventListener("select", updateObjectToolbar);
-el("object-color").addEventListener("input", () => run(async () => {
+async function setObjectColor(color: string) {
+  if (busy) throw new Error("Bitte zuerst die laufende Änderung speichern.");
   const element = inlineEdit?.original ?? singleSelected(); if (!element) return;
-  const updated = { ...element, color: el<HTMLInputElement>("object-color").value };
-  if (inlineEdit) { inlineEdit.original = updated; inlineEditor.style.backgroundColor = updated.color; }
+  if (element.locked) throw new Error("Das Objekt ist gesperrt. Zum Bearbeiten zuerst entsperren.");
+  const updated = { ...element, color }; parseElement(updated);
+  if (inlineEdit) { inlineEdit.original = updated; inlineEditor.style.backgroundColor = updated.color; render(); updateObjectToolbar(); }
   else await saveElements([updated]);
-}));
+}
+el("object-color").addEventListener("input", () => run(() => setObjectColor(el<HTMLInputElement>("object-color").value)));
+for (const color of objectColors) {
+  const button = document.createElement("button"); button.className = "object-preset"; button.dataset.objectColor = color;
+  button.style.backgroundColor = color; button.title = `Farbe ${color}`; button.setAttribute("aria-label", `Objektfarbe ${color}`);
+  button.setAttribute("aria-pressed", "false"); button.addEventListener("click", () => run(() => setObjectColor(color)));
+  el("object-presets").append(button);
+}
 el("slide-number").addEventListener("change", () => run(async () => {
   const element = inlineEdit?.original ?? singleSelected(); if (!element) return;
   const updated = { ...element, slideNumber: Number(el<HTMLInputElement>("slide-number").value) }; parseElement(updated);
@@ -804,10 +840,10 @@ function singleSelected() { return selected.size === 1 ? elements.get([...select
 function updateInspector(force = false) {
   const element = singleSelected(), hasSelection = selected.size > 0;
   const hasLocked = [...selected].some((id) => elements.get(id)?.locked);
-  el("inspector").hidden = !hasSelection || inspectorHidden || element?.kind === "sticky" || Boolean(inlineEdit);
+  el("inspector").hidden = !hasSelection || inspectorHidden || isNoteLike(element) || Boolean(inlineEdit);
   updateObjectToolbar();
-  if (!element || element.kind !== "sticky") el("note-comments").hidden = true;
-  const commentHost = element?.kind === "sticky" ? el("note-comments") : el("inspector");
+  if (!isNoteLike(element)) el("note-comments").hidden = true;
+  const commentHost = isNoteLike(element) ? el("note-comments") : el("inspector");
   if (el("comments-section").parentElement !== commentHost) commentHost.append(el("comments-section"));
   el("selection-kind").textContent = element ? `${kinds[element.kind]}${element.locked ? " · gesperrt" : ""}` : `${selected.size} Objekte`;
   const textEditable = Boolean(element && !element.locked && !["arrow", "stroke", "image"].includes(element.kind));
@@ -878,7 +914,7 @@ function showHoverComments(id: string | null) {
 canvas.addEventListener("pointerover", (event) => {
   if (!(event.target instanceof Element)) return;
   const id = event.target.closest("[data-id]")?.getAttribute("data-id") ?? null;
-  if (id !== hoveredId) showHoverComments(elements.get(id ?? "")?.kind === "sticky" ? id : null);
+  if (id !== hoveredId) showHoverComments(isNoteLike(elements.get(id ?? "")) ? id : null);
 });
 canvas.addEventListener("pointerout", (event) => {
   if (event.relatedTarget instanceof Element && event.relatedTarget.closest("[data-id]")?.getAttribute("data-id") === hoveredId) return;
@@ -1460,8 +1496,8 @@ canvas.addEventListener("pointerup", (event) => {
     const last = screenPoint(event);
     if (distance(completed.points.at(-1)!, last) > .1 && completed.points.length < MAX_POINTS) completed.points.push(last);
     const ink = normalizeStroke(stroke, completed.points);
-    const note = ordered(elements).reverse().find((element) => element.kind === "sticky" && !element.locked &&
-      completed.points.every((point) => point.x >= element.x && point.x <= element.x + element.w && point.y >= element.y && point.y <= element.y + element.h));
+    const note = ordered(elements).reverse().find((element) => isNoteLike(element) && !element.locked &&
+      completed.points.every((point) => shapeContainsPoint(element, point)));
     if (note) ink.parentId = note.id;
     queueInk(ink); return;
   }
@@ -1473,7 +1509,7 @@ canvas.addEventListener("pointerup", (event) => {
       // Replaced SVG nodes and pointer capture suppress native double-clicks in some browsers.
       const doubleTap = lastObjectTap?.id === id && event.timeStamp - lastObjectTap.time < 450 && distance(lastObjectTap.point, point) < 6;
       lastObjectTap = doubleTap ? null : { id, time: event.timeStamp, point };
-      if (doubleTap || (elements.get(id)?.kind === "sticky" && selected.size === 1)) beginInlineEdit(id);
+      if (doubleTap || (isNoteLike(elements.get(id)) && selected.size === 1)) beginInlineEdit(id);
     } else lastObjectTap = null;
     return;
   }
@@ -1492,11 +1528,14 @@ canvas.addEventListener("pointerup", (event) => {
     for (const element of orderedChanges) element.zIndex = ++nextLayer;
     for (const element of changes) if (element.parentId) {
       const parent = completed.previews.get(element.parentId) ?? elements.get(element.parentId);
-      if (!parent || !contains(parent, element)) delete element.parentId;
+      if (!parent || !(element.points ?? []).every((point) => shapeContainsPoint(parent, { x: element.x + point.x * element.w, y: element.y + point.y * element.h }))) delete element.parentId;
     }
   }
   if (completed.mode === "draw" && changes[0]?.kind !== "stroke") setTool("select");
-  run(() => saveElements(changes));
+  run(async () => {
+    await saveElements(changes);
+    if (completed.mode === "draw" && isNoteLike(changes[0])) beginInlineEdit(changes[0]!.id);
+  });
 });
 function cancelGesture(release = true) {
   lastObjectTap = null;
@@ -1544,7 +1583,7 @@ el("apply-text").addEventListener("click", () => run(async () => {
   if (current.version !== inspectorVersion && !confirm(`Dieses Objekt wurde inzwischen geändert.\nAktueller Servertext:\n${current.text}\n\nDeinen Textentwurf stattdessen speichern?`)) return;
   await saveElements([editedText(current, textInput.value)]); inspectorDirty = false; updateInspector(true);
 }));
-for (const color of [...COLORS, "#263a34", "#e05252", "#3d73d9"]) {
+for (const color of objectColors) {
   const button = document.createElement("button"); button.className = "color"; button.dataset.color = color;
   button.style.backgroundColor = color; button.setAttribute("aria-label", `Farbe ${color}`);
   button.addEventListener("click", () => run(async () => {

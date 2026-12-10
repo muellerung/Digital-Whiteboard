@@ -229,9 +229,9 @@ Die Demo-Konfiguration legt nichts davon an.
 | Freihand schreiben/zeichnen | `P`; Punktcursor, drei direkt anklickbare Staerken (2/4/8 px) und eigene Staerke per Schieberegler (1-40 px); bei 100 % entspricht ein Board-Pixel einem Bildschirm-Pixel |
 | Radierer | Strichradierer (`E`) fuer ganze Striche oder Punktradierer fuer beruehrte Strichteile; beide mit drei Groessen (10/24/48 px Durchmesser) |
 | Rahmen | `F`, Bereich aufziehen; Namen direkt per Doppelklick bearbeiten |
-| Text bearbeiten | Notiz per Klick, Text/Form/Rahmentitel per Doppelklick; Verlassen oder Strg+Enter speichert, Esc verwirft |
-| Textformat | Kleine Zeile ueber dem Objekt: Arial, Schriftgroesse, Fett, Kursiv und Farbe. Markierter Text wird separat formatiert; ohne Markierung oder bei kompletter Markierung gilt das Format fuer das ganze Objekt |
-| Notiztext | Platzhalter XXX; automatische Anpassung an die Notizgroesse, feste Schriftgroesse oder Rueckkehr zu Auto; vollstaendig auf einer Notiz gezeichnete Handschrift gehoert zur Notiz |
+| Text bearbeiten | Notiz, Rechteck und Ellipse per Klick; Freitext/Rahmentitel per Doppelklick. Verlassen oder Strg+Enter speichert, Esc verwirft; neue aufgezogene Formen gehen direkt in die Texteingabe |
+| Textformat | Kleine Zeile ueber dem Objekt: Arial, Schriftgroesse mit zwei Direktpfeilen, Fett, Kursiv und direkt anklickbare voreingestellte Farben. Markierter Text wird separat formatiert; ohne Markierung oder bei kompletter Markierung gilt das Format fuer das ganze Objekt |
+| Notiz-/Formtext | Platzhalter XXX; automatische Anpassung an die Objektgroesse, feste Schriftgroesse oder Rueckkehr zu Auto. Ellipsentext ist horizontal und vertikal mittig in einem sicher innerhalb der Ellipse liegenden Textbereich |
 | Objekt verschieben | Im Auswahlmodus ziehen |
 | Groesse aendern | Einzelobjekt am Eckpunkt; mehrere ausgewaehlte/gruppierte Objekte gemeinsam proportional am aeusseren Eckpunkt skalieren |
 | Farbe | In der kleinen Objektzeile; alternativ im Eigenschaftenfenster fuer andere Objekte |
@@ -246,7 +246,7 @@ Die Demo-Konfiguration legt nichts davon an.
 | Ausrichten / Verteilen | Links unter **Auswahl und Anordnung** |
 | Raster | Dort **Am Raster einrasten** aktivieren; Rasterweite 24 Boardeinheiten |
 | Bilder | **Bild einfuegen** oder Bild direkt mit Strg+V aus der Systemzwischenablage einfuegen |
-| Kommentare | Notizkommentare beim Ueberfahren sehen; ueber die Sprechblase einen Kommentar schreiben. Andere Objektkommentare weiterhin im Eigenschaftenfenster |
+| Kommentare | Kommentare von Notizen, Rechtecken und Ellipsen beim Ueberfahren sehen; ueber die Sprechblase einen Kommentar schreiben. Andere Objektkommentare weiterhin im Eigenschaftenfenster |
 | Mauszeiger anderer Teilnehmer | Werden mit Benutzernamen live auf demselben Board angezeigt |
 | PNG | **Als PNG exportieren**, ohne Auswahlrahmen oder Teilnehmerzeiger |
 | Timer | Links **Workshop-Timer** oeffnen, Minuten festlegen, Start/Pause/Zuruecksetzen |
@@ -264,7 +264,7 @@ Strg unterstuetzt. Alle Befehle gibt es auch als Schaltflaechen.
 Werkzeugleistenposition und ein-/ausgeblendete Seitenleisten gelten fuer den
 aktuellen Tab bis zum Neuladen. Das Handwerkzeug wurde durch direktes
 Verschieben mit der rechten/mittleren Maustaste oder Leertaste ersetzt.
-Notizen werden ausschliesslich direkt auf dem Board bearbeitet, ohne rechtes
+Notizen, Rechtecke und Ellipsen werden direkt auf dem Board bearbeitet, ohne rechtes
 Eigenschaftenfenster. Fuer andere Objekte bleibt dieses als Alternative erhalten.
 Auf kleinen Bildschirmen ist die Projektleiste anfangs ausgeblendet und ueber
 **Projekte** als ueberlagerte Leiste erreichbar. Die Werkzeugleiste ist
@@ -359,7 +359,8 @@ Neue Objekte erhalten eine hoehere Ebene als bestehende, auch Vorlagenrahmen.
 Ein Rahmen ueber bestehender Handschrift nimmt diese nicht mit. Wird dagegen
 die Handschrift auf den Rahmen geschoben, liegt sie danach darueber und wird
 mitgenommen, sofern sie vollstaendig enthalten ist. Gruppen werden gemeinsam
-bewegt; Notiz-Handschrift folgt ihrer Notiz. Einzelne normale Rahmen aendern
+bewegt; Handschrift vollstaendig innerhalb von Notizen, Rechtecken und Ellipsen
+folgt dem jeweiligen Objekt, auch beim Skalieren. Einzelne normale Rahmen aendern
 ihre Groesse weiterhin ohne Inhaltsskalierung. Mehrfachauswahlen und Gruppen
 skalieren gemeinsam proportional. Links lassen sich Rahmen direkt anspringen.
 Verschachtelte Gruppen behalten beim Aufheben ihre inneren Gruppen.
@@ -572,7 +573,7 @@ Projektbasis ist kein gepruefter Ersatz fuer eine produktionsreife Plattform.
 
 ## Durchgefuehrte Pruefungen
 
-- TypeScript-Build und 29 automatisierte Tests erfolgreich; der optionale
+- TypeScript-Build und 31 automatisierte Tests erfolgreich; der optionale
   WebKit-Test benoetigt die oben beschriebene externe Playwright-Installation:
   Einrichtung/Anmeldung/Rollen, Speicherung nach Neustart, Objektkonflikte,
   Live-Verteilung/Abmeldung, Eingabe- und Ursprungspruefung sowie maximaler Import,
@@ -590,6 +591,11 @@ Projektbasis ist kein gepruefter Ersatz fuer eine produktionsreife Plattform.
   Polygonauswahl; Notiz-Handschrift mit 8-px-Staerke und Teilradieren zu zwei
   Fragmenten; Bild-Paste-Ereignis mit eingebettetem PNG; Kommentar beim Hover;
   nummerierte Praesentationsnavigation mit Ausschnitt und Ansichtswiederherstellung.
+- Form-Erweiterung: Sicher eingeschriebene und zentrierte Textbereiche fuer breite,
+  hohe und kleine Ellipsen; Rechteck-/Ellipsen-Handschrift mit Importvalidierung.
+  Browserpruefung fuer direkten Klick, Farbvorlagen, beide Groessenpfeile, Auto
+  und Speicherung bei Notizen, Rechtecken und Ellipsen; Ellipsentext mit
+  gemessener horizontaler/vertikaler Zentrierung und innerhalb der Form.
 - Browserpruefung: Freihand mit Maus, Radieren, Rueckgaengig/Wiederholen,
   Mehrfachauswahl, Gruppieren/Aufheben, Kopieren/Einfuegen/Duplizieren,
   Rahmen samt Inhaltsverschiebung, angedockte Pfeile, Kommentare, Timer,

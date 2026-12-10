@@ -35,6 +35,9 @@ export interface BoardElement {
   startBinding?: Binding;
   endBinding?: Binding;
 }
+export function isNoteLike(element: BoardElement | undefined): boolean {
+  return element !== undefined && ["sticky", "rectangle", "ellipse"].includes(element.kind);
+}
 
 export interface BoardComment {
   id: string;
@@ -140,7 +143,7 @@ export function parseElement(value: unknown): BoardElement {
     }
   }
   if (value.parentId !== undefined) {
-    if (kind !== "stroke" || !validId(value.parentId) || value.parentId === id) throw new Error("Ungueltige Notizzuordnung.");
+    if (kind !== "stroke" || !validId(value.parentId) || value.parentId === id) throw new Error("Ungueltige Notiz-/Formzuordnung.");
     result.parentId = value.parentId;
   }
   const fontSize = (size: unknown) => {
@@ -222,7 +225,7 @@ export function parseComment(value: unknown): BoardComment {
 }
 export function validateBindings(elements: Map<string, BoardElement>) {
   for (const element of elements.values()) {
-    if (element.parentId && elements.get(element.parentId)?.kind !== "sticky") throw new Error("Zugehoeriger Notizzettel fehlt.");
+    if (element.parentId && !isNoteLike(elements.get(element.parentId))) throw new Error("Zugehoeriger Notizzettel oder zugehoerige Form fehlt.");
     for (const binding of [element.startBinding, element.endBinding]) {
       if (!binding) continue;
       const target = elements.get(binding.elementId);

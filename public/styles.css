@@ -271,6 +271,16 @@ dialog label { margin-bottom: 20px; }
 .object-toolbar input[type="number"] { width: 56px; padding: 3px; font-size: 12px; border-radius: 3px; }
 .object-toolbar input[type="color"] { width: 28px; height: 28px; padding: 1px; }
 .object-toolbar button { padding: 5px; min-width: 29px; height: 29px; border-radius: 4px; }
+.object-presets { display: flex; gap: 5px; padding: 3px; }
+.object-toolbar .object-preset { width: 22px; height: 22px; min-width: 22px; min-height: 22px; padding: 0; border: 1px solid #263a3422; border-radius: 50%; }
+.object-preset[aria-pressed="true"] { outline: 2px solid #607c60; outline-offset: 1px; }
+.size-controls { display: flex; align-items: center; gap: 2px; }
+.size-arrows { display: flex; flex-direction: column; }
+.object-toolbar .size-arrows button { width: 19px; height: 15px; min-width: 19px; min-height: 15px; padding: 0; line-height: 1; font-size: 13px; }
+.size-arrows button:hover { background: #e2eddf; }
+.size-controls input { appearance: textfield; -moz-appearance: textfield; }
+.size-controls input::-webkit-inner-spin-button, .size-controls input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.inline-editor.ellipse-editor { background: transparent !important; border: 0; box-shadow: none; }
 .font-name { font-size: 11px; padding: 4px; }
 .note-comments, .comment-hover { position: absolute; right: 12px; top: 110px; width: 270px; max-height: calc(100% - 170px); overflow: auto; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 12px; z-index: 7; box-shadow: 0 4px 20px #263a3420; }
 .comment-hover { pointer-events: none; max-width: calc(100% - 12px); }

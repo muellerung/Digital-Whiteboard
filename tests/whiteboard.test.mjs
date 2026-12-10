@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseElement, parseImport } from "../dist/model.js";
-import { editedText, eraseStroke, movesWith, normalizeStroke, polygonContains, regroup } from "../dist/whiteboard.js";
+import { editedText, eraseStroke, movesWith, normalizeStroke, polygonContains, regroup, shapeContainsPoint, textBounds } from "../dist/whiteboard.js";
 
 const element = (id, kind, zIndex = 0) => ({ id, kind, x: 0, y: 0, w: 200, h: 100, text: "Hallo Welt", color: "#fff0a6", version: 0, zIndex });
 
@@ -69,4 +69,32 @@ test("new formats survive import; malformed sizes, ranges, groups and slide rati
     assert.throws(() => parseElement({ ...element("bad", "text"), ...fields }));
   }
   for (const fields of [{ w: 500 }, { groupId: "group" }, { slideNumber: 0 }]) assert.throws(() => parseElement({ ...slide, ...fields }));
+});
+
+test("ellipse text box is centered and inscribed, including tall and wide ellipses", () => {
+  for (const [w, h] of [[300, 200], [80, 400], [500, 60], [20, 20]]) {
+    const ellipse = { ...element("ellipse", "ellipse"), x: 50, y: 70, w, h }, box = textBounds(ellipse);
+    assert.ok(box.w > 0 && box.h > 0);
+    assert.ok(Math.abs(box.x + box.w / 2 - w / 2) < 1e-9);
+    assert.ok(Math.abs(box.y + box.h / 2 - h / 2) < 1e-9);
+    for (const x of [box.x, box.x + box.w]) for (const y of [box.y, box.y + box.h]) {
+      assert.equal(shapeContainsPoint(ellipse, { x: ellipse.x + x, y: ellipse.y + y }), true);
+    }
+    assert.equal(shapeContainsPoint(ellipse, { x: ellipse.x + w / 2, y: ellipse.y + h / 2 }), true);
+    assert.equal(shapeContainsPoint(ellipse, { x: ellipse.x, y: ellipse.y }), false, "Bounding-box corners are not part of an ellipse");
+  }
+  assert.deepEqual(textBounds(element("note", "sticky")), textBounds(element("rectangle", "rectangle")));
+});
+
+test("rectangles and ellipses accept associated handwriting and retain it on movement", () => {
+  for (const kind of ["sticky", "rectangle", "ellipse"]) {
+    const shape = element("shape", kind);
+    const ink = { ...element("ink", "stroke", 1), parentId: "shape", points: [{ x: .4, y: .4 }, { x: .6, y: .6 }] };
+    const imported = parseImport({ format: "uniboard", version: 2, name: "Handschrift", elements: [shape, ink] });
+    assert.equal(imported.elements[1].parentId, shape.id);
+    assert.equal(movesWith(shape, ink, new Map(imported.elements.map((e) => [e.id, e]))), true);
+  }
+  assert.throws(() => parseImport({ format: "uniboard", version: 2, name: "Falsches Ziel", elements: [
+    element("shape", "frame"), { ...element("ink", "stroke"), parentId: "shape", points: [{ x: .5, y: .5 }] }
+  ] }));
 });

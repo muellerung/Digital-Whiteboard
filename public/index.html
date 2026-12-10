@@ -156,18 +156,19 @@
         <button id="toggle-eraser" class="quiet" title="Stift / Radierer wechseln (E / P)" aria-pressed="false">Radierer</button>
         <span id="drawing-description">Zeichnen mit Maus, Finger oder Stift. Zwei Finger bewegen und zoomen.</span>
       </div>
-      <div id="object-toolbar" class="object-toolbar" role="toolbar" aria-label="Text und Notiz formatieren" hidden>
+      <div id="object-toolbar" class="object-toolbar" role="toolbar" aria-label="Text, Notiz und Form formatieren" hidden>
         <span class="font-name">Arial</span>
-        <label>Größe<input id="text-size" type="number" min="6" max="200" step="1" value="16" aria-label="Schriftgröße"></label>
-        <button id="text-auto" title="Text automatisch an Notizgröße anpassen" aria-pressed="true">Auto</button>
+        <label>Größe<span class="size-controls"><input id="text-size" type="number" min="6" max="200" step="1" value="16" aria-label="Schriftgröße"><span class="size-arrows"><button id="text-larger" aria-label="Schriftgröße erhöhen" title="Schriftgröße erhöhen">▴</button><button id="text-smaller" aria-label="Schriftgröße verringern" title="Schriftgröße verringern">▾</button></span></span></label>
+        <button id="text-auto" title="Text automatisch an Notiz- oder Formgröße anpassen" aria-pressed="true">Auto</button>
         <button id="text-bold" title="Ausgewählten Text fett darstellen" aria-label="Fett" aria-pressed="false"><b>B</b></button>
         <button id="text-italic" title="Ausgewählten Text kursiv darstellen" aria-label="Kursiv" aria-pressed="false"><i>I</i></button>
+        <div id="object-presets" class="object-presets" role="group" aria-label="Voreingestellte Objektfarben"></div>
         <input id="object-color" type="color" aria-label="Objektfarbe" value="#fff0a6">
         <label>Folie<input id="slide-number" type="number" min="1" max="2000" value="1" aria-label="Foliennummer"></label>
         <button id="object-comment" title="Kommentar schreiben" aria-label="Kommentar schreiben">💬</button>
       </div>
       <textarea id="inline-editor" class="inline-editor" maxlength="2000" placeholder="XXX" aria-label="Objekttext direkt bearbeiten" hidden></textarea>
-      <aside id="note-comments" class="note-comments" aria-label="Notizkommentare" hidden></aside>
+      <aside id="note-comments" class="note-comments" aria-label="Notiz- und Formkommentare" hidden></aside>
       <aside id="comment-hover" class="comment-hover" role="tooltip" hidden></aside>
       <div id="canvas-hint" class="canvas-hint" hidden>Ideen brauchen Platz. Klick auf eine Haftnotiz, um loszulegen.</div>
       <div id="view-controls" class="view-controls" hidden>
@@ -240,15 +241,15 @@
       <dt>Zwei Finger</dt><dd>In jedem Werkzeug verschieben und durch Zusammen-/Auseinanderziehen zoomen</dd>
       <dt>Stift und Handballen</dt><dd>Während Stifteingabe werden Touchkontakte unterdrückt. Nach erkanntem Stift werden einzelne Finger ignoriert; zwei neu aufgesetzte Finger bewegen und zoomen sofort nach Abheben des Stifts.</dd>
       <dt>Präsentieren</dt><dd>Separate 16:9-Präsentationsrahmen nach Foliennummer zeigen, nur ihr Ausschnitt ist sichtbar. Pfeiltasten oder Schaltflächen blättern; Beenden/Esc stellt die Arbeitsansicht wieder her. Vollbild ist optional.</dd>
-      <dt>Klick / Doppelklick</dt><dd>Notizen mit einem Klick, andere Texte mit Doppelklick direkt bearbeiten; Verlassen speichert, Esc verwirft, Strg+Enter speichert. Ziehen verschiebt weiterhin.</dd>
+      <dt>Klick / Doppelklick</dt><dd>Notizen, Rechtecke und Ellipsen mit einem Klick, andere Texte mit Doppelklick direkt bearbeiten; Verlassen speichert, Esc verwirft, Strg+Enter speichert. Ziehen verschiebt weiterhin.</dd>
       <dt>Entf / Rücktaste</dt><dd>Ausgewähltes Objekt löschen</dd>
       <dt>Esc</dt><dd>Auswahl aufheben, Auswahlwerkzeug aktivieren</dd>
     </dl>
     <p>Die Werkzeugleiste lässt sich am Griff verschieben (auch mit Pfeiltasten). Doppelklick auf den Griff setzt sie zurück. „Projekte“ und „Eigenschaften“ blenden Seitenleisten aus und ein. Die Board-Suche springt zu Treffern; Vorlagen fügen bearbeitbare Haftnotizen und Rahmen ein.</p>
     <p>Neue Objekte liegen über bestehenden. Normale Rahmen bewegen nur vollständig enthaltene Objekte auf höheren Ebenen mit. Ein Rahmen über bestehender Handschrift nimmt sie nicht mit; auf den Rahmen verschobene Inhalte dagegen schon. Präsentationsrahmen bewegen sich immer allein und bleiben im Format 16:9.</p>
     <p>Striche erscheinen sofort und werden im Hintergrund gespeichert, ohne das Weiterschreiben zu blockieren. Erst „Auf eurem Server gespeichert“ bestätigt die Speicherung. Bei Fehlern erneut versuchen oder „Ungespeicherte Striche sichern“ nutzen. Der Puffer liegt nur im Arbeitsspeicher dieses Tabs und geht beim Schließen oder Absturz verloren. Bei gleichzeitigen Änderungen am selben Objekt wird ein Konflikt gemeldet, statt Änderungen still zu überschreiben.</p>
-    <p>Pfeile werden ohne Einrasten erzeugt. Vorhandene angedockte Pfeile bleiben kompatibel. Der Strichradierer entfernt ganze Striche, der Punktradierer nur berührte Strichteile, jeweils in drei Größen. Rückgängig stellt sie wieder her. Handschrift vollständig auf einer Notiz gehört zur Notiz und bewegt/skaliert sich mit ihr.</p>
-    <p>Die kleine Zeile über dem Objekt bietet Arial, Größe, Fett, Kursiv und Farbe. In der direkten Bearbeitung gilt die Formatierung für den markierten Text, ohne Markierung für das ganze Objekt. Notizen passen Text automatisch ein; eine feste Größe oder „Auto“ überschreibt dies. Kommentare erscheinen beim Überfahren. Polygonauswahl: das Lasso-Werkzeug verwenden und einen Bereich umfahren. Mehrfachauswahl gemeinsam am äußeren Eckpunkt proportional skalieren. Gruppen lassen sich verschachteln; Aufheben entfernt nur die äußere Gruppe. Bilder mit Strg+V direkt aus der Zwischenablage einfügen.</p>
+    <p>Pfeile werden ohne Einrasten erzeugt. Vorhandene angedockte Pfeile bleiben kompatibel. Der Strichradierer entfernt ganze Striche, der Punktradierer nur berührte Strichteile, jeweils in drei Größen. Rückgängig stellt sie wieder her. Handschrift vollständig auf einer Notiz, einem Rechteck oder einer Ellipse gehört zum Objekt und bewegt/skaliert sich mit ihm.</p>
+    <p>Die kleine Zeile über dem Objekt bietet Arial, Größe mit zwei Direktpfeilen, Fett, Kursiv und direkt anklickbare Farbvorlagen. In der direkten Bearbeitung gilt die Formatierung für den markierten Text, ohne Markierung für das ganze Objekt. Notizen, Rechtecke und Ellipsen passen Text automatisch ein; eine feste Größe oder „Auto“ überschreibt dies. Ellipsentext sitzt mittig innerhalb der Form. Kommentare erscheinen beim Überfahren. Polygonauswahl: das Lasso-Werkzeug verwenden und einen Bereich umfahren. Mehrfachauswahl gemeinsam am äußeren Eckpunkt proportional skalieren. Gruppen lassen sich verschachteln; Aufheben entfernt nur die äußere Gruppe. Bilder mit Strg+V direkt aus der Zwischenablage einfügen.</p>
     <p>Rückgängig betrifft eigene Objektänderungen in diesem Tab (bis zu 100 Schritte / 16 MiB); Verlauf wird bei Boardwechsel oder Neuladen geleert. Fremde Änderungen werden nicht still überschrieben. Kommentare und Timer sind nicht Teil des Objektverlaufs. Import erzeugt ein neues Board. JSON enthält auch eingebettete Bilder und Kommentare, aber keine Konten.</p>
     <div class="dialog-actions"><button data-close="help-dialog" class="primary">Alles klar</button></div>
   </dialog>
