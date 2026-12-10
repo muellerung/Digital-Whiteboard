@@ -220,6 +220,7 @@ Die Demo-Konfiguration legt nichts davon an.
 | Aktion | Bedienung |
 |---|---|
 | Auswahl | `V`, Objekt anklicken |
+| Hintergrund | Die Boardflaeche bleibt genauso hell wie vor dem Erstellen eines Boards; Werkzeugwechsel veraendern ihre Farbe nicht |
 | Mehrfachauswahl | Umschalt + Klick, Auswahlrechteck oder freihandige Polygonauswahl mit dem Lasso-Werkzeug |
 | Ansicht verschieben | Rechte oder mittlere Maustaste gedrueckt halten und ziehen; alternativ Leertaste + ziehen (in jedem Werkzeug) |
 | Touch-Navigation | Zwei Finger ziehen: Ansicht verschieben; Abstand aendern: am gemeinsamen Mittelpunkt zoomen. Kein Werkzeugwechsel erforderlich |

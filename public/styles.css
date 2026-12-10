@@ -258,7 +258,7 @@ dialog label { margin-bottom: 20px; }
 .width-controls [data-width="4"] i { height: 4px; }
 .width-controls [data-width="8"] i { height: 8px; }
 .width-controls small { font-size: 9px; }
-[aria-pressed="true"] { background-color: #e2eddf; }
+button[aria-pressed="true"] { background-color: #e2eddf; }
 .width-controls input[type="range"] { width: 90px; padding: 0; }
 #canvas[data-tool="select"] { cursor: default; }
 #canvas[data-tool="lasso"] { cursor: crosshair; }

@@ -956,7 +956,7 @@ function setTool(next: Tool) {
   el("toggle-eraser").textContent = erasing ? "Zum Stift (P)" : "Radierer (E)";
   el("toggle-eraser").setAttribute("aria-pressed", String(erasing));
   el("drawing-description").textContent = tool === "point-eraser" ? "Nur berührte Strichteile radieren." : tool === "eraser" ? "Ganze Striche radieren." : tool === "arrow" ? "Pfeile ohne Einrasten zeichnen." : "Strichstärken in Board-Pixeln (bei 100 % 1:1).";
-  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool]")) {
+  for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
     const active = button.dataset.tool === tool; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active));
   }
   positionToolbar();
@@ -1758,7 +1758,7 @@ window.addEventListener("blur", () => { space = false; clearPointers(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) clearPointers(); });
 window.addEventListener("beforeunload", (event) => { if (busy || pendingInk.size || inspectorDirty || inlineEdit || el<HTMLTextAreaElement>("comment-text").value.trim()) event.preventDefault(); });
 new ResizeObserver(() => { if (presentation) showPresentationFrame(); else scheduleRender(); }).observe(el("canvas-area"));
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool]")) button.addEventListener("click", () => setTool(button.dataset.tool as Tool));
+for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-tool]")) button.addEventListener("click", () => setTool(button.dataset.tool as Tool));
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-close]")) button.addEventListener("click", () => el<HTMLDialogElement>(button.dataset.close!).close());
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-layout]")) button.addEventListener("click", () => run(() => layoutSelection(button.dataset.layout!)));
 el("zoom-in").addEventListener("click", () => zoom(1.2)); el("zoom-out").addEventListener("click", () => zoom(1 / 1.2));

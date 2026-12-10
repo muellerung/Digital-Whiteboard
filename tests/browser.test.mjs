@@ -38,10 +38,16 @@ test("WebKit: continuous ink during delayed saves, touch transitions and recover
     })).status(), 200);
     await page.goto(base);
     await page.locator("#canvas").waitFor({ state: "visible" });
+    const assertNeutralCanvas = async () => {
+      assert.equal(await page.locator("#canvas").getAttribute("aria-pressed"), null);
+      assert.equal(await page.locator("#canvas").evaluate((node) => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)");
+    };
+    await assertNeutralCanvas();
     if (await page.locator("#project-sidebar").isVisible()) {
       await page.getByRole("button", { name: "Projekte", exact: true }).click();
     }
     await page.getByRole("button", { name: "Stift", exact: true }).click();
+    await assertNeutralCanvas();
     const canvas = await page.locator("#canvas").boundingBox();
     const stroke = async (index) => {
       await page.mouse.move(canvas.x + 180 + index * 35, canvas.y + 400);
