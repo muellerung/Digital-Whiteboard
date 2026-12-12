@@ -228,6 +228,7 @@ Die Demo-Konfiguration legt nichts davon an.
 | Haftnotiz / Text | `N` / `T`, dann auf die Flaeche klicken |
 | Rechteck / Ellipse / Pfeil | `S` / `O` / `L`, dann aufziehen |
 | Freihand schreiben/zeichnen | `P`; Punktcursor, drei direkt anklickbare Staerken (2/4/8 px) und eigene Staerke per Schieberegler (1-40 px); bei 100 % entspricht ein Board-Pixel einem Bildschirm-Pixel |
+| Linie zeichnen und halten | Im Stiftwerkzeug mit einem aktiven Stift eine annaehernd gerade Linie zeichnen; am Ende etwa 0,65 Sekunden aufgesetzt halten. Die Vorschau wird gerade, Abheben speichert. Weiterzeichnen stellt Freihand wieder her; Rueckgaengig entfernt die Linie |
 | Radierer | Strichradierer (`E`) fuer ganze Striche oder Punktradierer fuer beruehrte Strichteile; beide mit drei Groessen (10/24/48 px Durchmesser) |
 | Rahmen | `F`, Bereich aufziehen; Namen direkt per Doppelklick bearbeiten |
 | Text bearbeiten | Notiz, Rechteck und Ellipse per Klick; Freitext/Rahmentitel per Doppelklick. Verlassen oder Strg+Enter speichert, Esc verwirft; neue aufgezogene Formen gehen direkt in die Texteingabe |
@@ -355,6 +356,18 @@ aus und erhaelt die uebrigen Teile als skalierbare Striche. Eine Radiergeste ist
 gemeinsamer, rueckgaengig machbarer Schritt. Druckempfindlichkeit und
 Handschrifterkennung sind nicht enthalten. Grenzen des browserseitigen
 Handballenschutzes siehe oben.
+
+**Linienerkennung** arbeitet lokal ohne KI und ohne externe Dienste. Sie gilt
+nur fuer aktive Stifte, die der Browser als `pointerType=pen` meldet, nicht
+fuer Maus oder Finger. Mindestens 24 Bildschirm-Pixel lange, annaehernd
+geradlinige Striche werden nach 650 ms Halten geglaettet. Kleine Bewegungen
+innerhalb von 4 Bildschirm-Pixeln am Endpunkt unterbrechen das Halten nicht.
+Kurven, Ecken, Schleifen und deutliches Zurueckzeichnen bleiben Freihand.
+Die Richtung zwischen Anfang und Ende bleibt erhalten: kein Einrasten am
+Raster oder an Winkeln. Farb-/Staerkenwahl, Notiz-/Formzuordnung, Speicherung,
+Radieren und Rueckgaengig nutzen weiterhin den normalen Freihandstrich.
+Weiterbewegen, Abheben, Abbruch, Werkzeug- oder Boardwechsel beendet die
+Halteerkennung. Rechtecke und Kreise werden noch nicht automatisch erkannt.
 
 Neue Objekte erhalten eine hoehere Ebene als bestehende, auch Vorlagenrahmen.
 Ein Rahmen ueber bestehender Handschrift nimmt diese nicht mit. Wird dagegen
@@ -574,7 +587,7 @@ Projektbasis ist kein gepruefter Ersatz fuer eine produktionsreife Plattform.
 
 ## Durchgefuehrte Pruefungen
 
-- TypeScript-Build und 31 automatisierte Tests erfolgreich; der optionale
+- TypeScript-Build und 33 automatisierte Tests erfolgreich; der optionale
   WebKit-Test benoetigt die oben beschriebene externe Playwright-Installation:
   Einrichtung/Anmeldung/Rollen, Speicherung nach Neustart, Objektkonflikte,
   Live-Verteilung/Abmeldung, Eingabe- und Ursprungspruefung sowie maximaler Import,
@@ -597,6 +610,16 @@ Projektbasis ist kein gepruefter Ersatz fuer eine produktionsreife Plattform.
   Browserpruefung fuer direkten Klick, Farbvorlagen, beide Groessenpfeile, Auto
   und Speicherung bei Notizen, Rechtecken und Ellipsen; Ellipsentext mit
   gemessener horizontaler/vertikaler Zentrierung und innerhalb der Form.
+- Linienerkennung: Tests fuer horizontale, vertikale, diagonale und rueckwaerts
+  gezeichnete Linien bei verschiedenen Zoomstufen; Ablehnung kurzer Striche,
+  Kurven, Ecken und Rueckwegen. Der optionale WebKit-Test umfasst kurzes Pausieren,
+  Halten mit Zittern, Speicherung als Zwei-Punkt-Strich, Rueckgaengig,
+  Wiederaufnahme der Freihandzeichnung und Abbruch.
+- Integrierter Browser: vor/nach der Halteschwelle gemessene Vorschau,
+  unveraenderte diagonale Endpunkte trotz Zittern, Zwei-Punkt-Speicherung,
+  Rueckgaengig, Weiterzeichnen, Abbruch, Werkzeugwechsel und zusammengefasste
+  Bewegungsereignisse geprueft. Mauszeichnung, Kurven und kurze Pausen bleiben
+  Freihand; eine gehaltene Linie im Notizzettel behaelt ihre Zettelzuordnung.
 - Browserpruefung: Freihand mit Maus, Radieren, Rueckgaengig/Wiederholen,
   Mehrfachauswahl, Gruppieren/Aufheben, Kopieren/Einfuegen/Duplizieren,
   Rahmen samt Inhaltsverschiebung, angedockte Pfeile, Kommentare, Timer,

@@ -1,10 +1,36 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseElement, parseImport } from "../dist/model.js";
-import { editedText, eraseStroke, movesWith, normalizeStroke, polygonContains, regroup, shapeContainsPoint, textBounds } from "../dist/whiteboard.js";
+import { editedText, eraseStroke, movesWith, normalizeStroke, polygonContains, recognizeLine, regroup, shapeContainsPoint, textBounds } from "../dist/whiteboard.js";
 
 const element = (id, kind, zIndex = 0) => ({ id, kind, x: 0, y: 0, w: 200, h: 100, text: "Hallo Welt", color: "#fff0a6", version: 0, zIndex });
 
+test("held-line recognition preserves horizontal, vertical, diagonal and reversed endpoints at different zooms", () => {
+  const paths = [
+    [{ x: 0, y: 0 }, { x: 40, y: 1 }, { x: 80, y: -1 }, { x: 120, y: 0 }],
+    [{ x: 0, y: 120 }, { x: 1, y: 80 }, { x: -1, y: 40 }, { x: 0, y: 0 }],
+    [{ x: 120, y: 60 }, { x: 80, y: 41 }, { x: 40, y: 19 }, { x: 0, y: 0 }]
+  ];
+  for (const zoom of [.15, .5, 1, 3]) for (const path of paths) {
+    const points = path.map((p) => ({ x: p.x / zoom, y: p.y / zoom }));
+    const line = recognizeLine(points, zoom);
+    assert.deepEqual(line, [points[0], points.at(-1)]);
+    const saved = parseElement(normalizeStroke({ ...element("line", "stroke"), strokeWidth: 8 }, line));
+    assert.equal(saved.points.length, 2);
+    assert.equal(saved.strokeWidth, 8);
+  }
+});
+
+test("held-line recognition rejects dots, short marks, curves, corners and backtracking", () => {
+  for (const points of [
+    [], [{ x: 0, y: 0 }], [{ x: 0, y: 0 }, { x: 23, y: 0 }],
+    [{ x: 0, y: 0 }, { x: 50, y: 20 }, { x: 100, y: 0 }],
+    [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }],
+    [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 0 }, { x: 120, y: 0 }],
+    [{ x: 0, y: 0 }, { x: 20, y: 30 }, { x: 40, y: 0 }, { x: 0, y: 0 }]
+  ]) assert.equal(recognizeLine(points, 1), null);
+  assert.deepEqual(recognizeLine([{ x: 0, y: 0 }, { x: 24, y: 0 }], 1), [{ x: 0, y: 0 }, { x: 24, y: 0 }]);
+});
 test("frames carry only content above them; slides never carry or belong to content", () => {
   const frame = { ...element("frame", "frame", 2), w: 500, h: 500 };
   const behind = element("behind", "text", 1), above = element("above", "text", 3);

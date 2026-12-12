@@ -1,7 +1,7 @@
 import { COLORS, MAX_ELEMENTS, MAX_IMAGE_BYTES, MAX_IMPORT_BYTES, MAX_POINTS, isNoteLike, isRecord, orderedElements, parseElement, parseImport } from "./model.js";
 import type { Board, BoardComment, BoardElement, ElementChange, ElementUpdate, Kind, Point, Presence, TimerState, User } from "./model.js";
 import { bounds, contains, distance, resolveArrow, strokeHit, unionBounds } from "./geometry.js";
-import { editedText, eraseStroke, groupPath, movesWith, normalizeStroke, polygonContains, regroup, shapeContainsPoint, textBounds } from "./whiteboard.js";
+import { LINE_HOLD_MS, LINE_HOLD_RADIUS, editedText, eraseStroke, groupPath, movesWith, normalizeStroke, polygonContains, recognizeLine, regroup, shapeContainsPoint, textBounds } from "./whiteboard.js";
 import { BoardInput, transformView } from "./input.js";
 import type { Contact, View } from "./input.js";
 
@@ -45,6 +45,8 @@ interface Gesture {
   originals: Map<string, BoardElement>; previews: Map<string, BoardElement>;
   points: Point[]; erased: Map<string, BoardElement>; baseSelection: Set<string>; end: Point;
   targetId: string | null;
+  lineHold?: { anchor: Point; timer: ReturnType<typeof setTimeout> };
+  straightLine?: [Point, Point];
 }
 class ApiError extends Error {
   readonly status: number;
@@ -477,7 +479,7 @@ function renderInkPreview() {
   const preview = el<SVGPathElement>("ink-preview");
   const stroke = gesture?.mode === "draw" ? [...gesture.previews.values()][0] : undefined;
   if (stroke?.kind !== "stroke" || !gesture?.points.length) { preview.removeAttribute("d"); return; }
-  const points = gesture.points;
+  const points = gesture.straightLine ?? gesture.points;
   preview.setAttribute("d", points.length === 1 ? `M${points[0]!.x},${points[0]!.y} l.01,0` :
     points.map((point, index) => `${index ? "L" : "M"}${point.x},${point.y}`).join(" "));
   preview.setAttribute("stroke", stroke.color);
@@ -487,6 +489,23 @@ function scheduleInkPreview() {
   if (inkFramePending) return;
   inkFramePending = true;
   requestAnimationFrame(() => { inkFramePending = false; renderInkPreview(); });
+}
+function clearLineHold(active: Gesture) {
+  if (active.lineHold) clearTimeout(active.lineHold.timer);
+  delete active.lineHold;
+}
+function updateLineHold(active: Gesture, point: Point) {
+  if (active.lineHold && distance(active.lineHold.anchor, point) * view.zoom <= LINE_HOLD_RADIUS) return;
+  clearLineHold(active); delete active.straightLine;
+  if (active.points.length < 2) return;
+  const anchor = { ...point }, points = active.points, pointCount = points.length;
+  const timer = setTimeout(() => {
+    if (gesture !== active || active.lineHold?.timer !== timer || active.boardId !== currentBoard?.id || tool !== "stroke" || presentation) return;
+    const line = recognizeLine([...points.slice(0, pointCount), anchor], view.zoom);
+    if (!line) return;
+    active.straightLine = line; scheduleInkPreview();
+  }, LINE_HOLD_MS);
+  active.lineHold = { anchor, timer };
 }
 function render() {
   updateView();
@@ -945,6 +964,7 @@ function moveIds(ids: Set<string>) {
   return result;
 }
 function setTool(next: Tool) {
+  if (gesture && next !== "stroke") { clearLineHold(gesture); delete gesture.straightLine; }
   tool = next; canvas.dataset.tool = tool;
   const erasing = tool === "eraser" || tool === "point-eraser";
   el("tool-cursor").toggleAttribute("hidden", !erasing);
@@ -955,7 +975,7 @@ function setTool(next: Tool) {
   el("ink-presets").hidden = erasing;
   el("toggle-eraser").textContent = erasing ? "Zum Stift (P)" : "Radierer (E)";
   el("toggle-eraser").setAttribute("aria-pressed", String(erasing));
-  el("drawing-description").textContent = tool === "point-eraser" ? "Nur berührte Strichteile radieren." : tool === "eraser" ? "Ganze Striche radieren." : tool === "arrow" ? "Pfeile ohne Einrasten zeichnen." : "Strichstärken in Board-Pixeln (bei 100 % 1:1).";
+  el("drawing-description").textContent = tool === "point-eraser" ? "Nur berührte Strichteile radieren." : tool === "eraser" ? "Ganze Striche radieren." : tool === "arrow" ? "Pfeile ohne Einrasten zeichnen." : "Linie zeichnen und Stift am Ende kurz halten: gerade ziehen. Strichstärken bei 100 % in Pixeln.";
   for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
     const active = button.dataset.tool === tool; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active));
   }
@@ -1467,7 +1487,9 @@ canvas.addEventListener("pointermove", (event) => {
         if (distance(active.points.at(-1)!, next) < .7 / view.zoom) continue;
         if (active.points.length >= MAX_POINTS) active.points = active.points.filter((_, index) => index % 2 === 0);
         active.points.push(next);
+        if (event.pointerType === "pen" && tool === "stroke") updateLineHold(active, next);
       }
+      if (event.pointerType === "pen" && tool === "stroke") updateLineHold(active, point);
       scheduleInkPreview(); return;
     } else if (preview) {
       const arrow = preview.kind === "arrow", end = { x: arrow ? point.x : snap(point.x), y: arrow ? point.y : snap(point.y) };
@@ -1489,15 +1511,17 @@ canvas.addEventListener("pointerup", (event) => {
   input.end(event.pointerId);
   if (navigating) { rebaseNavigation(); releasePointer(event.pointerId); return; }
   if (!gesture || event.pointerId !== gesture.pointerId) return;
-  const completed = gesture; gesture = null;
+  const completed = gesture; clearLineHold(completed); gesture = null;
   if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
   const stroke = completed.mode === "draw" ? [...completed.previews.values()][0] : undefined;
   if (stroke?.kind === "stroke") {
     const last = screenPoint(event);
+    if (completed.straightLine && distance(completed.straightLine[1], last) * view.zoom > LINE_HOLD_RADIUS) delete completed.straightLine;
     if (distance(completed.points.at(-1)!, last) > .1 && completed.points.length < MAX_POINTS) completed.points.push(last);
-    const ink = normalizeStroke(stroke, completed.points);
+    const points = completed.straightLine ?? completed.points;
+    const ink = normalizeStroke(stroke, points);
     const note = ordered(elements).reverse().find((element) => isNoteLike(element) && !element.locked &&
-      completed.points.every((point) => shapeContainsPoint(element, point)));
+      points.every((point) => shapeContainsPoint(element, point)));
     if (note) ink.parentId = note.id;
     queueInk(ink); return;
   }
@@ -1540,6 +1564,7 @@ canvas.addEventListener("pointerup", (event) => {
 function cancelGesture(release = true) {
   lastObjectTap = null;
   const active = gesture; gesture = null;
+  if (active) clearLineHold(active);
   if (release && active) releasePointer(active.pointerId);
   if (active?.mode === "marquee" || active?.mode === "lasso") selected = active.baseSelection;
   render(); updateInspector();

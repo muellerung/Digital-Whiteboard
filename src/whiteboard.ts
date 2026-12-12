@@ -1,5 +1,21 @@
 import type { BoardElement, Point, TextStyle } from "./model.js";
-import { bounds, contains, distance } from "./geometry.js";
+import { bounds, contains, distance, segmentDistance } from "./geometry.js";
+
+export const LINE_HOLD_MS = 650;
+export const LINE_HOLD_RADIUS = 4;
+
+export function recognizeLine(points: Point[], zoom: number): [Point, Point] | null {
+  const start = points[0], end = points.at(-1);
+  if (!start || !end || points.length < 2) return null;
+  const length = distance(start, end);
+  if (length * zoom < 24) return null;
+  const tolerance = Math.max(2.5 / zoom, Math.min(12 / zoom, length * .045));
+  if (points.some((point) => segmentDistance(point, start, end) > tolerance)) return null;
+  let pathLength = 0;
+  for (let index = 1; index < points.length; index++) pathLength += distance(points[index - 1]!, points[index]!);
+  if (pathLength > length * 1.15 + 4 / zoom) return null;
+  return [{ ...start }, { ...end }];
+}
 
 export function textBounds(element: BoardElement) {
   if (element.kind === "ellipse") {

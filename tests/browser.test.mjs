@@ -157,5 +157,47 @@ test("WebKit: continuous ink during delayed saves, touch transitions and recover
       await touchPage.waitForFunction(() => document.querySelector("#saving").textContent === "Auf eurem Server gespeichert");
     }
     assert.equal((await savedStrokes()).length, 9, "Native WebKit touches must still reach pointer-up despite touch-default prevention");
+    const pen = (type, x, y) => touchPage.locator("#canvas").evaluate((canvas, { type, x, y }) => {
+      const rect = canvas.getBoundingClientRect(), capture = canvas.setPointerCapture;
+      canvas.setPointerCapture = () => {};
+      try {
+        canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 700, pointerType: "pen",
+          clientX: rect.left + x, clientY: rect.top + y, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+      } finally { canvas.setPointerCapture = capture; }
+    }, { type, x, y });
+    const penLine = async () => {
+      await pen("pointerdown", 200, 600);
+      await pen("pointermove", 240, 601);
+      await pen("pointermove", 280, 599);
+      await pen("pointermove", 320, 600);
+    };
+    const straightPreview = () => touchPage.waitForFunction(() =>
+      (document.querySelector("#ink-preview").getAttribute("d")?.match(/L/g) ?? []).length === 1);
+    await penLine();
+    await touchPage.waitForTimeout(300);
+    assert.ok((await touchPage.locator("#ink-preview").getAttribute("d")).match(/L/g).length > 1, "A short pause must remain freehand");
+    await straightPreview();
+    await pen("pointermove", 322, 600.5);
+    await pen("pointerup", 322, 600.5);
+    await touchPage.waitForFunction(() => document.querySelector("#saving").textContent === "Auf eurem Server gespeichert");
+    const held = (await savedStrokes()).filter((stroke) => stroke.points.length === 2);
+    assert.equal(held.length, 1, "Holding a pen at the endpoint saves one straight stroke");
+    assert.equal(held[0].points[0].y, held[0].points[1].y, "Hold jitter must not change the chosen endpoints");
+    await touchPage.getByRole("button", { name: "Rückgängig", exact: true }).click();
+    await touchPage.waitForFunction(() => document.querySelector("#saving").textContent === "Auf eurem Server gespeichert");
+    assert.equal((await savedStrokes()).length, 9);
+    await penLine();
+    await straightPreview();
+    await pen("pointermove", 340, 660);
+    await touchPage.evaluate(() => new Promise(requestAnimationFrame));
+    assert.ok((await touchPage.locator("#ink-preview").getAttribute("d")).match(/L/g).length > 1, "Continuing the stroke restores freehand");
+    await pen("pointerup", 340, 660);
+    await touchPage.waitForFunction(() => document.querySelector("#saving").textContent === "Auf eurem Server gespeichert");
+    assert.equal((await savedStrokes()).length, 10);
+    await penLine();
+    await pen("pointercancel", 320, 600);
+    await touchPage.waitForTimeout(750);
+    assert.equal(await touchPage.locator("#ink-preview").getAttribute("d"), null);
+    assert.equal((await savedStrokes()).length, 10, "Cancelled holds must not create strokes");
     assert.deepEqual(errors, []);
   });
