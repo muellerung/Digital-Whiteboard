@@ -258,6 +258,8 @@ Die Demo-Konfiguration legt nichts davon an.
 | PNG | **Als PNG exportieren**, ohne Auswahlrahmen oder Teilnehmerzeiger |
 | Timer | Links **Workshop-Timer** oeffnen, Minuten festlegen, Start/Pause/Zuruecksetzen |
 | Werkzeugleiste verschieben | Am gepunkteten Griff ziehen; fokussiert auch mit Pfeiltasten; Doppelklick auf den Griff setzt die Position zurueck |
+| Werkzeugleiste drehen | **↔ / ↕** am Griff wechselt zwischen vertikal und horizontal |
+| Schnellauswahl anpassen | **⚙** an der Werkzeugleiste: Haken fuer direkte Auswahl setzen; alles andere bleibt unter **⋯**, auch Rueckgaengig, Wiederholen und Loeschen |
 | Seitenleisten aus-/einblenden | Icons oben: **Projekte** bzw. **Eigenschaften** (Beschriftung beim Ueberfahren) |
 | Weitere Werkzeuge | **⋯** in der schmalen linken Zeichenleiste: Lasso, Ellipse, Punktradierer, Rahmen und Praesentationsrahmen; Tastenkuerzel funktionieren weiterhin |
 | Hilfe und Abmelden | **⋯** oben rechts |
@@ -271,16 +273,25 @@ Die Demo-Konfiguration legt nichts davon an.
 Tasten gelten ausserhalb von Eingabefeldern. Unter macOS wird auch Cmd statt
 Strg unterstuetzt. Alle Befehle gibt es auch als Schaltflaechen.
 Werkzeugleistenposition und ein-/ausgeblendete Seitenleisten gelten fuer den
-aktuellen Tab bis zum Neuladen. Das Handwerkzeug wurde durch direktes
+aktuellen Tab bis zum Neuladen. Ausrichtung und Schnellauswahl werden in diesem
+Browser gespeichert, nicht auf dem Server; sie gelten fuer alle Konten in diesem
+Browserprofil. Ueber das Zahnrad lassen sie sich auf den Standard zuruecksetzen.
+Das Handwerkzeug wurde durch direktes
 Verschieben mit der rechten/mittleren Maustaste oder Leertaste ersetzt.
-Notizen, Rechtecke und Ellipsen werden direkt auf dem Board bearbeitet, ohne rechtes
-Eigenschaftenfenster. Fuer andere Objekte bleibt dieses als Alternative erhalten.
+Notizen, Rechtecke und Ellipsen werden direkt auf dem Board bearbeitet.
+**Eigenschaften** oeffnet alternativ auch fuer diese Objekte den rechten Editor
+fuer Inhalt, Farbe und Kommentare. Ohne Auswahl zeigt das Fenster einen Hinweis.
 Projektleiste und Eigenschaften sind anfangs auf allen Bildschirmen ausgeblendet.
 **Projekte** oeffnet eine ueberlagerte Leiste mit Boards, Import/Export, Bildern
 und aufklappbaren Zusatzfunktionen; die Boardflaeche bleibt immer volle Breite.
 Die Kopfzeile ist am Desktop 36 Pixel hoch, bei Touch/kleinen Bildschirmen
 44 Pixel. Die vertikale Icon-Werkzeugleiste ist 42 Pixel breit (54 bei Touch),
-bei geringer Hoehe scrollbar und weiterhin verschiebbar. Zusatzmenues schliessen
+bei geringer Hoehe scrollbar und weiterhin verschiebbar. Horizontal scrollt nur
+die Schnellauswahl; Griff, Ausrichtung, Zahnrad und **⋯** bleiben erreichbar.
+Beim Oeffnen von Zusatzmenues oder Zeichenoptionen wird die Leiste automatisch
+so ins Board geschoben, dass Leiste und Zusatzpanel nebeneinander (vertikal) oder
+untereinander (horizontal) sichtbar bleiben. Grosse Zusatzpanels sind scrollbar.
+Zusatzmenues schliessen
 bei Auswahl, Klick ausserhalb oder Esc; Touchflaechen bleiben mindestens 44 Pixel.
 
 ### Touch, Stift und Handballenschutz

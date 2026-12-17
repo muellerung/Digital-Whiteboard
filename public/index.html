@@ -42,7 +42,7 @@
       <div class="board-heading"><span class="eyebrow">GEMEINSAMER ARBEITSRAUM</span><strong id="board-title">Eure Boards</strong></div>
       <div class="topbar-right">
         <button id="toggle-sidebar" class="quiet header-tool" aria-pressed="true" aria-expanded="false" aria-controls="project-sidebar" aria-label="Projekte" title="Projekte und weitere Aktionen">▤</button>
-        <button id="toggle-inspector" class="quiet header-tool" aria-pressed="true" aria-label="Eigenschaften" title="Eigenschaften ein-/ausblenden">☷</button>
+        <button id="toggle-inspector" class="quiet header-tool" aria-pressed="false" aria-expanded="false" aria-controls="inspector" aria-label="Eigenschaften" title="Eigenschaften der Auswahl anzeigen">☷</button>
         <button id="present-button" class="quiet header-tool" aria-label="Präsentieren" title="Präsentieren" disabled>▷</button>
         <span id="connection" class="connection"><span class="dot"></span><span id="connection-label">Verbinde …</span></span>
         <span id="avatar" class="avatar"></span>
@@ -124,29 +124,37 @@
         <g id="presence-layer" pointer-events="none"></g>
         <circle id="tool-cursor" fill="#ffffff44" stroke="#263a34" stroke-width="1" vector-effect="non-scaling-stroke" pointer-events="none" hidden></circle>
       </svg>
-      <div id="toolbar" class="toolbar" role="toolbar" aria-label="Zeichenwerkzeuge" hidden>
+      <div id="toolbar" class="toolbar" role="toolbar" aria-label="Zeichenwerkzeuge" aria-orientation="vertical" hidden>
         <button id="toolbar-grip" class="tool toolbar-grip" title="Werkzeugleiste ziehen; Pfeiltasten zum Verschieben; Doppelklick zum Zurücksetzen" aria-label="Werkzeugleiste verschieben"><span>⠿</span></button>
+        <button id="toolbar-orientation" class="tool" title="Werkzeugleiste horizontal ausrichten" aria-label="Horizontal ausrichten">↔</button>
+        <button id="toolbar-settings-button" class="tool" popovertarget="toolbar-settings" title="Schnellauswahl einstellen" aria-label="Werkzeugleiste einstellen">⚙</button>
+        <div id="quick-tools" class="quick-tools" role="group" aria-label="Schnellauswahl">
         <button id="undo" class="tool" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" disabled><span>↶</span></button>
         <button id="redo" class="tool" title="Wiederholen (Strg+Umschalt+Z)" aria-label="Wiederholen" disabled><span>↷</span></button>
-        <div class="tool-divider"></div>
         <button data-tool="select" class="tool active" title="Auswählen (V)" aria-label="Auswählen" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M5 3v17l5-5 4 7 3-2-4-7h7Z"/></svg></button>
-        <div class="tool-divider"></div>
         <button data-tool="sticky" class="tool" title="Haftnotiz (N)" aria-label="Haftnotiz" aria-pressed="false"><span class="sticky-icon"></span></button>
         <button data-tool="text" class="tool" title="Text (T)" aria-label="Text" aria-pressed="false"><span class="text-icon">T</span></button>
         <button data-tool="rectangle" class="tool" title="Rechteck (S)" aria-label="Rechteck" aria-pressed="false"><span>▢</span></button>
         <button data-tool="arrow" class="tool" title="Pfeil ohne Einrasten (L)" aria-label="Pfeil" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20 20 4M9 4h11v11" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
         <button data-tool="stroke" class="tool" title="Stift (P)" aria-label="Stift" aria-pressed="false"><span>✎</span></button>
         <button data-tool="eraser" class="tool" title="Strichradierer – ganze Striche (E)" aria-label="Radierer" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m3 14 10-11 8 7-10 11H8Zm5-6 8 7M12 21h10" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-        <button id="more-tools" class="tool" popovertarget="extra-tools" aria-label="Weitere Werkzeuge" title="Weitere Werkzeuge">⋯</button>
-        <div class="tool-divider"></div>
         <button id="delete-element" class="tool" title="Ausgewählte Objekte löschen (Entf)" aria-label="Auswahl löschen" disabled><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M9 9v9m6-9v9" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        </div>
+        <button id="more-tools" class="tool" popovertarget="extra-tools" aria-label="Weitere Werkzeuge" title="Weitere Werkzeuge">⋯</button>
       </div>
       <div id="extra-tools" class="extra-tools" popover aria-label="Weitere Zeichenwerkzeuge">
-        <button data-tool="lasso" class="tool" title="Freihändige Polygonauswahl" aria-label="Polygonauswahl" aria-pressed="false">◌ <span>Polygonauswahl</span></button>
-        <button data-tool="ellipse" class="tool" title="Ellipse (O)" aria-label="Ellipse" aria-pressed="false">○ <span>Ellipse</span></button>
-        <button data-tool="point-eraser" class="tool" title="Punktradierer – nur berührte Strichteile" aria-label="Punktradierer" aria-pressed="false">◉ <span>Punktradierer</span></button>
-        <button data-tool="frame" class="tool" title="Rahmen (F)" aria-label="Rahmen" aria-pressed="false">▣ <span>Rahmen</span></button>
-        <button data-tool="presentation" class="tool" title="Präsentationsrahmen (16:9)" aria-label="Präsentationsrahmen" aria-pressed="false">▷ <span>Präsentationsrahmen</span></button>
+        <button data-tool="lasso" class="tool" title="Freihändige Polygonauswahl" aria-label="Polygonauswahl" aria-pressed="false">◌ <span class="tool-label">Polygonauswahl</span></button>
+        <button data-tool="ellipse" class="tool" title="Ellipse (O)" aria-label="Ellipse" aria-pressed="false">○ <span class="tool-label">Ellipse</span></button>
+        <button data-tool="point-eraser" class="tool" title="Punktradierer – nur berührte Strichteile" aria-label="Punktradierer" aria-pressed="false">◉ <span class="tool-label">Punktradierer</span></button>
+        <button data-tool="frame" class="tool" title="Rahmen (F)" aria-label="Rahmen" aria-pressed="false">▣ <span class="tool-label">Rahmen</span></button>
+        <button data-tool="presentation" class="tool" title="Präsentationsrahmen (16:9)" aria-label="Präsentationsrahmen" aria-pressed="false">▷ <span class="tool-label">Präsentationsrahmen</span></button>
+      </div>
+      <div id="toolbar-settings" class="toolbar-settings" popover aria-label="Werkzeugleisten-Einstellungen">
+        <div class="inspector-title"><strong>Schnellauswahl</strong><button class="icon-button" popovertarget="toolbar-settings" popovertargetaction="hide" aria-label="Einstellungen schließen">×</button></div>
+        <p>Angehakt: direkt in der Leiste. Ohne Haken: unter ⋯.</p>
+        <div id="toolbar-choices" class="toolbar-choices"></div>
+        <button id="toolbar-reset" class="quiet">Standard wiederherstellen</button>
+        <small>Wird nur in diesem Browser gespeichert.</small>
       </div>
       <div id="drawing-options" class="drawing-options" hidden>
         <div id="ink-presets" class="ink-presets" role="group" aria-label="Stiftfarben"></div>

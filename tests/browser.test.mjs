@@ -11,7 +11,7 @@ const playwright = process.env.UNIBOARD_PLAYWRIGHT
   ? await import(pathToFileURL(process.env.UNIBOARD_PLAYWRIGHT).href) : null;
 
 test("WebKit: compact board chrome keeps primary and secondary controls reachable",
-  { skip: !playwright && "Set UNIBOARD_PLAYWRIGHT to an installed Playwright index.mjs.", timeout: 60000 }, async (t) => {
+  { skip: !playwright && "Set UNIBOARD_PLAYWRIGHT to an installed Playwright index.mjs.", timeout: 90000 }, async (t) => {
     const dataDir = await mkdtemp(join(tmpdir(), "uniboard-chrome-"));
     const app = await createApplication({ dataDir, setupToken: "browser-test-only" });
     t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
@@ -31,9 +31,15 @@ test("WebKit: compact board chrome keeps primary and secondary controls reachabl
         data: { token: "browser-test-only", username: "test-admin", password: "Test-only-password-4711!" }
       });
       assert.equal(login.status(), 200);
-      if (!mobile) assert.equal((await context.request.post(`${base}/api/boards`, {
-        data: { name: "Kompaktes Board" }
-      })).status(), 201);
+      if (!mobile) {
+        const created = await context.request.post(`${base}/api/boards`, { data: { name: "Kompaktes Board" } });
+        assert.equal(created.status(), 201);
+        const { board } = await created.json();
+        assert.equal((await context.request.post(`${base}/api/boards/${board.id}/elements`, {
+          data: { id: "inspector-note", kind: "sticky", x: 0, y: 0, w: 200, h: 160,
+            text: "Eigenschaften testen", color: "#fff0a6", version: 0 }
+        })).status(), 201);
+      }
       await page.goto(base);
       await page.locator("#canvas").waitFor({ state: "visible" });
       const header = await page.locator(".topbar").boundingBox();
@@ -56,6 +62,91 @@ test("WebKit: compact board chrome keeps primary and secondary controls reachabl
       assert.equal(await page.locator("#canvas").getAttribute("data-tool"), "stroke");
       const options = await page.locator("#drawing-options").boundingBox();
       assert.ok(options.x >= toolbar.x + toolbar.width, "Ink options must not cover the primary tool rail");
+      await page.getByRole("button", { name: "Eigenschaften", exact: true }).click();
+      assert.equal(await page.locator("#inspector").isVisible(), true, "No selection still explains the properties panel");
+      assert.match(await page.locator("#inspector-hint").textContent(), /Wähle ein Objekt/);
+      await page.getByRole("button", { name: "Auswählen", exact: true }).click();
+      await page.locator("#fit-view").click();
+      await page.locator('#elements [data-id="inspector-note"]').click();
+      assert.equal(await page.locator("#element-text").isVisible(), true, "Notes must support the explicit properties editor");
+      await page.locator("#element-text").fill(mobile ? "Mobil geändert" : "Desktop geändert");
+      await page.locator("#apply-text").click();
+      await page.waitForFunction(() => document.querySelector("#saving").textContent === "Auf eurem Server gespeichert");
+      await page.locator("#object-comment").click();
+      assert.equal(await page.locator("#comment-text").isVisible(), true);
+      assert.equal(await page.locator("#note-comments").isVisible(), false, "Comments must use the open inspector");
+      await page.getByRole("button", { name: "Eigenschaften", exact: true }).click();
+      assert.equal(await page.locator("#inspector").isVisible(), false);
+
+      const assertCompanionVisible = async (selector, horizontal) => {
+        const bounds = await page.locator(selector).boundingBox();
+        const rail = await page.locator("#toolbar").boundingBox();
+        for (const box of [bounds, rail]) {
+          assert.ok(box.x >= area.x && box.y >= area.y);
+          assert.ok(box.x + box.width <= area.x + area.width + 1);
+          assert.ok(box.y + box.height <= area.y + area.height + 1);
+        }
+        assert.ok(horizontal ? bounds.y >= rail.y + rail.height : bounds.x >= rail.x + rail.width,
+          "Toolbar and companion must stay fully visible without overlapping");
+      };
+      await page.getByRole("button", { name: "Werkzeugleiste einstellen", exact: true }).click();
+      await assertCompanionVisible("#toolbar-settings", false);
+      await page.locator("#quick-rectangle").uncheck();
+      await page.locator("#quick-ellipse").check();
+      await page.locator("#quick-undo").uncheck();
+      await page.getByRole("button", { name: "Einstellungen schließen", exact: true }).click();
+      assert.equal(await page.locator('#quick-tools [data-tool="ellipse"]').isVisible(), true);
+      assert.equal(await page.locator('#quick-tools [data-tool="rectangle"]').count(), 0);
+      assert.equal(await page.locator("#quick-tools #undo").count(), 0);
+      await page.getByRole("button", { name: "Weitere Werkzeuge", exact: true }).click();
+      await page.getByRole("button", { name: "Rechteck", exact: true }).click();
+      assert.equal(await page.locator("#canvas").getAttribute("data-tool"), "rectangle");
+      await page.getByRole("button", { name: "Horizontal ausrichten", exact: true }).click();
+      assert.equal(await page.locator("#toolbar").getAttribute("aria-orientation"), "horizontal");
+      await page.reload();
+      await page.locator("#canvas").waitFor({ state: "visible" });
+      assert.equal(await page.locator("#toolbar").getAttribute("aria-orientation"), "horizontal");
+      assert.equal(await page.locator('#quick-tools [data-tool="ellipse"]').isVisible(), true);
+      assert.equal(await page.locator('#quick-tools [data-tool="rectangle"]').count(), 0);
+      const dockToolbar = async () => {
+        const grip = await page.locator("#toolbar-grip").boundingBox();
+        await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(area.x + area.width - 2, area.y + area.height - 2, { steps: 5 });
+        await page.mouse.up();
+        return page.locator("#toolbar").boundingBox();
+      };
+      const horizontalDock = await dockToolbar();
+      await page.getByRole("button", { name: "Weitere Werkzeuge", exact: true }).click();
+      await assertCompanionVisible("#extra-tools", true);
+      assert.ok((await page.locator("#toolbar").boundingBox()).y < horizontalDock.y, "Bottom-docked rail moves up for its menu");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Vertikal ausrichten", exact: true }).click();
+      const verticalDock = await dockToolbar();
+      await page.getByRole("button", { name: "Werkzeugleiste einstellen", exact: true }).click();
+      await assertCompanionVisible("#toolbar-settings", false);
+      assert.ok((await page.locator("#toolbar").boundingBox()).x < verticalDock.x, "Right-docked rail moves left for settings");
+      for (const checkbox of await page.locator("#toolbar-choices input").all()) await checkbox.uncheck();
+      await page.getByRole("button", { name: "Einstellungen schließen", exact: true }).click();
+      assert.equal(await page.locator("#quick-tools button").count(), 0);
+      await page.getByRole("button", { name: "Weitere Werkzeuge", exact: true }).click();
+      await page.getByRole("button", { name: "Stift", exact: true }).click();
+      await assertCompanionVisible("#drawing-options", false);
+      await page.getByRole("button", { name: "Werkzeugleiste einstellen", exact: true }).click();
+      for (const checkbox of await page.locator("#toolbar-choices input").all()) await checkbox.check();
+      await page.getByRole("button", { name: "Einstellungen schließen", exact: true }).click();
+      assert.equal(await page.locator("#more-tools").isDisabled(), true);
+      await page.getByRole("button", { name: "Horizontal ausrichten", exact: true }).click();
+      await page.getByRole("button", { name: "Stift", exact: true }).click();
+      await assertCompanionVisible("#drawing-options", true);
+      await page.getByRole("button", { name: "Werkzeugleiste einstellen", exact: true }).click();
+      await page.locator("#toolbar-reset").click();
+      await page.getByRole("button", { name: "Einstellungen schließen", exact: true }).click();
+      assert.equal(await page.locator('#quick-tools [data-tool="rectangle"]').isVisible(), true);
+      await page.locator("#toolbar-grip").dblclick();
+      await page.getByRole("button", { name: "Weitere Werkzeuge", exact: true }).click();
+      await assertCompanionVisible("#extra-tools", false);
+      await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Projekte", exact: true }).click();
       assert.equal(await page.locator("#toggle-sidebar").getAttribute("aria-expanded"), "true");
       assert.equal((await page.locator("#canvas-area").boundingBox()).width, area.width);

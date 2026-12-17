@@ -773,32 +773,117 @@ el("slide-number").addEventListener("change", () => run(async () => {
 }));
 el("object-comment").addEventListener("click", () => run(async () => {
   if (inlineEdit) await finishInlineEdit();
-  el("note-comments").hidden = !el("note-comments").hidden;
-  if (!el("note-comments").hidden) el<HTMLTextAreaElement>("comment-text").focus();
+  if (el("inspector").hidden) el("note-comments").hidden = !el("note-comments").hidden;
+  if (!el("inspector").hidden || !el("note-comments").hidden) el<HTMLTextAreaElement>("comment-text").focus();
 }));
+const toolbarCommands = ["undo", "redo", "select", "lasso", "sticky", "text", "rectangle", "ellipse",
+  "arrow", "stroke", "eraser", "point-eraser", "frame", "presentation", "delete-element"] as const;
+const defaultQuickTools = ["undo", "redo", "select", "sticky", "text", "rectangle", "arrow", "stroke", "eraser", "delete-element"];
+const toolbarButtons = new Map<string, HTMLButtonElement>();
+let quickTools = new Set(defaultQuickTools), toolbarHorizontal = false;
+const toolbarStorageKey = "uniboard-toolbar-v1";
+
+function saveToolbarPreferences() {
+  localStorage.setItem(toolbarStorageKey, JSON.stringify({ horizontal: toolbarHorizontal, quickTools: [...quickTools] }));
+}
+function updateToolbarPreferences() {
+  const toolbar = el("toolbar"), menu = el("extra-tools");
+  toolbar.classList.toggle("horizontal", toolbarHorizontal);
+  toolbar.setAttribute("aria-orientation", toolbarHorizontal ? "horizontal" : "vertical");
+  el("toolbar-orientation").textContent = toolbarHorizontal ? "↕" : "↔";
+  const orientationLabel = toolbarHorizontal ? "Vertikal ausrichten" : "Horizontal ausrichten";
+  el("toolbar-orientation").setAttribute("aria-label", orientationLabel);
+  el("toolbar-orientation").title = `Werkzeugleiste ${toolbarHorizontal ? "vertikal" : "horizontal"} ausrichten`;
+  for (const key of toolbarCommands) {
+    const button = toolbarButtons.get(key);
+    if (!button) throw new Error(`Werkzeug fehlt: ${key}`);
+    (quickTools.has(key) ? el("quick-tools") : menu).append(button);
+    el<HTMLInputElement>(`quick-${key}`).checked = quickTools.has(key);
+  }
+  el<HTMLButtonElement>("more-tools").disabled = !menu.childElementCount;
+  const secondaryTool = menu.querySelector<HTMLButtonElement>(`[data-tool="${tool}"]`);
+  el("more-tools").classList.toggle("active", Boolean(secondaryTool));
+  el("more-tools").title = secondaryTool ? `Weitere Werkzeuge · ${secondaryTool.getAttribute("aria-label")} aktiv` : "Weitere Werkzeuge";
+  positionToolbar();
+}
+function initializeToolbarPreferences() {
+  for (const key of toolbarCommands) {
+    const button = ["undo", "redo", "delete-element"].includes(key)
+      ? el<HTMLButtonElement>(key) : document.querySelector<HTMLButtonElement>(`button[data-tool="${key}"]`);
+    if (!button) throw new Error(`Werkzeug fehlt: ${key}`);
+    toolbarButtons.set(key, button);
+    if (!button.querySelector(".tool-label")) {
+      const text = document.createElement("span"); text.className = "tool-label";
+      text.textContent = button.getAttribute("aria-label"); button.append(text);
+    }
+    const label = document.createElement("label"); label.className = "checkbox-label";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox"; checkbox.id = `quick-${key}`;
+    label.append(checkbox, document.createTextNode(button.getAttribute("aria-label") ?? key));
+    el("toolbar-choices").append(label);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) quickTools.add(key); else quickTools.delete(key);
+      updateToolbarPreferences();
+      try { saveToolbarPreferences(); } catch (error) { report(error); }
+    });
+  }
+  try {
+    const raw = localStorage.getItem(toolbarStorageKey);
+    if (raw !== null) {
+      const saved: unknown = JSON.parse(raw);
+      if (!isRecord(saved) || typeof saved.horizontal !== "boolean" || !Array.isArray(saved.quickTools) ||
+          !saved.quickTools.every((key: unknown) => typeof key === "string" && toolbarButtons.has(key))) {
+        throw new Error("Gespeicherte Werkzeugleisten-Einstellungen sind ungültig. Bitte über das Zahnrad zurücksetzen.");
+      }
+      toolbarHorizontal = saved.horizontal;
+      quickTools = new Set<string>(saved.quickTools);
+    }
+  } catch (error) { report(error); }
+  updateToolbarPreferences();
+}
 function positionToolbar() {
   const toolbar = el("toolbar"), area = el("canvas-area");
   if (toolbar.hidden) return;
-  if (toolbarPosition) {
-    toolbarPosition.x = Math.max(8, Math.min(toolbarPosition.x, Math.max(8, area.clientWidth - toolbar.offsetWidth - 8)));
-    toolbarPosition.y = Math.max(8, Math.min(toolbarPosition.y, Math.max(8, area.clientHeight - toolbar.offsetHeight - 8)));
-    toolbar.style.transform = "none"; toolbar.style.left = `${toolbarPosition.x}px`; toolbar.style.top = `${toolbarPosition.y}px`;
+  const panels = [el("drawing-options"), el("extra-tools"), el("toolbar-settings")].filter((panel) =>
+    panel.hasAttribute("popover") ? panel.matches(":popover-open") : !panel.hidden);
+  for (const panel of panels) {
+    panel.style.maxWidth = `${Math.max(1, area.clientWidth - (toolbarHorizontal ? 16 : toolbar.offsetWidth + 24))}px`;
+    panel.style.maxHeight = `${Math.max(1, area.clientHeight - (toolbarHorizontal ? toolbar.offsetHeight + 24 : 16))}px`;
   }
-  const left = toolbarPosition?.x ?? toolbar.offsetLeft;
-  const top = toolbarPosition?.y ?? toolbar.offsetTop;
-  const options = el("drawing-options");
-  options.style.left = `${Math.max(8, Math.min(left + toolbar.offsetWidth + 8, area.clientWidth - options.offsetWidth - 8))}px`;
-  options.style.top = `${Math.max(8, Math.min(top, area.clientHeight - options.offsetHeight - 8))}px`;
-  positionExtraTools();
+  const panelWidth = Math.max(0, ...panels.map((panel) => panel.offsetWidth));
+  const panelHeight = Math.max(0, ...panels.map((panel) => panel.offsetHeight));
+  const width = toolbarHorizontal ? Math.max(toolbar.offsetWidth, panelWidth) : toolbar.offsetWidth + (panels.length ? panelWidth + 8 : 0);
+  const height = toolbarHorizontal ? toolbar.offsetHeight + (panels.length ? panelHeight + 8 : 0) : Math.max(toolbar.offsetHeight, panelHeight);
+  const left = Math.max(8, Math.min(toolbarPosition?.x ?? toolbar.offsetLeft, area.clientWidth - width - 8));
+  const top = Math.max(8, Math.min(toolbarPosition?.y ?? toolbar.offsetTop, area.clientHeight - height - 8));
+  toolbarPosition = { x: left, y: top };
+  toolbar.style.left = `${left}px`; toolbar.style.top = `${top}px`;
+  const rect = area.getBoundingClientRect();
+  for (const panel of panels) {
+    const fixed = panel.hasAttribute("popover");
+    panel.style.left = `${(fixed ? rect.left : 0) + left + (toolbarHorizontal ? 0 : toolbar.offsetWidth + 8)}px`;
+    panel.style.top = `${(fixed ? rect.top : 0) + top + (toolbarHorizontal ? toolbar.offsetHeight + 8 : 0)}px`;
+  }
 }
-function positionExtraTools() {
-  const menu = el("extra-tools");
-  if (!menu.matches(":popover-open")) return;
-  const trigger = el("more-tools").getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(trigger.right + 8, innerWidth - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${Math.max(8, Math.min(trigger.top, innerHeight - menu.offsetHeight - 8))}px`;
-}
-el("extra-tools").addEventListener("toggle", positionExtraTools);
+for (const id of ["extra-tools", "toolbar-settings"]) el(id).addEventListener("toggle", () => {
+  if (el(id).matches(":popover-open")) el("drawing-options").hidden = true;
+  else el("drawing-options").hidden = !currentBoard || !["stroke", "eraser", "point-eraser", "arrow"].includes(tool) ||
+    ["extra-tools", "toolbar-settings"].some((menu) => el(menu).matches(":popover-open"));
+  positionToolbar();
+});
+el("extra-tools").addEventListener("click", (event) => {
+  if (event.target instanceof Element && event.target.closest("button")) {
+    el("extra-tools").hidePopover(); el<HTMLButtonElement>("more-tools").focus();
+  }
+});
+el("toolbar-orientation").addEventListener("click", () => {
+  toolbarHorizontal = !toolbarHorizontal; updateToolbarPreferences();
+  try { saveToolbarPreferences(); } catch (error) { report(error); }
+});
+el("toolbar-reset").addEventListener("click", () => {
+  quickTools = new Set(defaultQuickTools); toolbarHorizontal = false; updateToolbarPreferences();
+  try { saveToolbarPreferences(); } catch (error) { report(error); }
+});
 for (const id of ["help-button", "logout"]) el(id).addEventListener("click", () => el("workspace-menu").hidePopover());
 const toolbarGrip = el<HTMLButtonElement>("toolbar-grip");
 const viewGrip = el<HTMLButtonElement>("view-grip");
@@ -857,29 +942,36 @@ el("toggle-sidebar").addEventListener("click", () => {
   el("toggle-sidebar").setAttribute("aria-pressed", String(hidden));
   el("toggle-sidebar").setAttribute("aria-expanded", String(!hidden)); scheduleRender();
 });
-el("toggle-inspector").addEventListener("click", () => {
+el("toggle-inspector").addEventListener("click", () => run(async () => {
+  if (inlineEdit) await finishInlineEdit();
   inspectorHidden = !inspectorHidden;
-  el("toggle-inspector").setAttribute("aria-pressed", String(inspectorHidden)); updateInspector();
-});
+  updateInspector();
+}));
 el("board-search").addEventListener("input", renderSearch);
 
 function singleSelected() { return selected.size === 1 ? elements.get([...selected][0]!) : undefined; }
 function updateInspector(force = false) {
   const element = singleSelected(), hasSelection = selected.size > 0;
   const hasLocked = [...selected].some((id) => elements.get(id)?.locked);
-  el("inspector").hidden = !hasSelection || inspectorHidden || isNoteLike(element) || Boolean(inlineEdit);
+  el("inspector").hidden = !currentBoard || inspectorHidden || Boolean(inlineEdit);
+  const inspectorVisible = !el("inspector").hidden;
+  el("toggle-inspector").setAttribute("aria-pressed", String(inspectorVisible));
+  el("toggle-inspector").setAttribute("aria-expanded", String(inspectorVisible));
+  el("toggle-inspector").title = inspectorVisible ? "Eigenschaften ausblenden" : "Eigenschaften der Auswahl anzeigen";
   updateObjectToolbar();
-  if (!isNoteLike(element)) el("note-comments").hidden = true;
-  const commentHost = isNoteLike(element) ? el("note-comments") : el("inspector");
+  if (!isNoteLike(element) || inspectorVisible) el("note-comments").hidden = true;
+  const commentHost = isNoteLike(element) && !inspectorVisible ? el("note-comments") : el("inspector");
   if (el("comments-section").parentElement !== commentHost) commentHost.append(el("comments-section"));
-  el("selection-kind").textContent = element ? `${kinds[element.kind]}${element.locked ? " · gesperrt" : ""}` : `${selected.size} Objekte`;
+  el("selection-kind").textContent = element ? `${kinds[element.kind]}${element.locked ? " · gesperrt" : ""}` :
+    hasSelection ? `${selected.size} Objekte` : "Eigenschaften";
   const textEditable = Boolean(element && !element.locked && !["arrow", "stroke", "image"].includes(element.kind));
   el("text-field").hidden = !textEditable; el("apply-text").hidden = !textEditable;
   el("colors").hidden = !hasSelection || element?.kind === "image";
   el("color-label").hidden = el("colors").hidden; el("comments-section").hidden = !element;
   el("inspector-hint").textContent = hasLocked ? "Gesperrte Objekte zuerst links unter „Auswahl und Anordnung“ entsperren." :
     element ? "Doppelklick bearbeitet Text direkt. Rechts ziehen verschiebt die Ansicht. Textentwürfe hier mit „Übernehmen“ speichern." :
-      "Umschalt + Klick erweitert die Auswahl. Gruppieren und Ausrichten findest du links.";
+      hasSelection ? "Umschalt + Klick erweitert die Auswahl. Gruppieren und Ausrichten findest du links." :
+        "Wähle ein Objekt auf dem Board aus, um hier seinen Text, seine Farbe und Kommentare zu bearbeiten.";
   textInput.disabled = busy > 0;
   for (const id of ["copy-selection", "duplicate-selection"]) el<HTMLButtonElement>(id).disabled = !hasSelection || busy > 0;
   el<HTMLButtonElement>("delete-element").disabled = !hasSelection || busy > 0 || hasLocked;
@@ -1770,6 +1862,7 @@ el("png-export").addEventListener("click", () => run(async () => {
 }));
 
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.querySelector("[popover]:popover-open")) return;
   const input = event.target instanceof HTMLElement && (event.target.matches("input, textarea, select") || event.target.isContentEditable);
   if (input || document.querySelector("dialog[open]") || !user || !currentBoard) return;
   if (presentation) {
@@ -1850,6 +1943,7 @@ el("auth-form").addEventListener("submit", (event) => {
     finally { button.disabled = false; }
   });
 });
+initializeToolbarPreferences();
 function configureAuth() {
   el("setup-field").hidden = !setup; el<HTMLInputElement>("setup-token").required = setup;
   el("auth-title").textContent = setup ? "Euren Raum einrichten" : "Anmelden";
