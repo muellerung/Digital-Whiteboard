@@ -80,6 +80,51 @@ test("first setup, sessions, role boundaries and logout", async (t) => {
   assert.equal(bytes.includes(Buffer.from(password)), false);
 });
 
+test("successful logins and logouts never exhaust the login limit", async (t) => {
+  const app = await start(t);
+  await app.admin();
+  for (let index = 0; index < 25; index++) {
+    const login = await app.request("/api/login", "POST", { username: "admin", password });
+    assert.equal(login.status, 200, `Login ${index + 1}`);
+    assert.equal((await app.request("/api/logout", "POST", {}, login.cookie)).status, 200);
+  }
+});
+
+test("failed logins are isolated by normalized username, expire and include remaining retry time", async (t) => {
+  const app = await start(t);
+  const cookie = await app.admin();
+  assert.equal((await app.request("/api/users", "POST", { username: "student", password }, cookie)).status, 201);
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  for (let index = 0; index < 20; index++) {
+    assert.equal((await app.request("/api/login", "POST", {
+      username: index % 2 ? "ADMIN" : "admin", password: "A-wrong-long-password"
+    })).status, 401);
+    if (index === 9) {
+      assert.equal((await app.request("/api/login", "POST", { username: "admin", password })).status, 200);
+    }
+  }
+  now += 60_000;
+  const blocked = await app.request("/api/login", "POST", { username: "admin", password }, "", {
+    "X-Forwarded-For": "203.0.113.1"
+  });
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get("retry-after"), "840");
+  assert.match(blocked.body.error, /840 Sekunden/);
+  assert.equal((await app.request("/api/login", "POST", { username: "student", password })).status, 200);
+  now += 840_000;
+  assert.equal((await app.request("/api/login", "POST", { username: "admin", password })).status, 200);
+});
+
+test("parallel failed logins cannot bypass the twenty-attempt limit", async (t) => {
+  const app = await start(t);
+  await app.admin();
+  const results = await Promise.all(Array.from({ length: 24 }, () =>
+    app.request("/api/login", "POST", { username: "admin", password: "A-wrong-long-password" })));
+  assert.equal(results.filter((result) => result.status === 401).length, 20);
+  assert.equal(results.filter((result) => result.status === 429).length, 4);
+});
+
 test("twenty fixed demo logins and two roles recover after a fresh database", async (t) => {
   const names = Array.from({ length: 20 }, (_, index) => `person.${String(index + 1).padStart(2, "0")}`);
   const accounts = createDemoAccounts(names, names.slice(0, 2));

@@ -19,7 +19,10 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 
 class HttpError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  readonly retryAfter: number | undefined;
+  constructor(status: number, message: string, retryAfter?: number) {
+    super(message); this.status = status; this.retryAfter = retryAfter;
+  }
 }
 
 interface UserRow { id: string; username: string; salt: string; password: string; admin: number }
@@ -150,9 +153,13 @@ export async function createApplication(options: Options = {}) {
     for (const [id, entry] of attempts) if (entry.until <= now) attempts.delete(id);
     const entry = attempts.get(key);
     if ((entry?.count ?? 0) >= maximum || (!entry && attempts.size >= 5000)) {
-      throw new HttpError(429, `Zu viele Versuche. Bitte nach ${Math.ceil(windowMs / 1000)} Sekunden erneut versuchen.`);
+      const seconds = Math.max(1, Math.ceil(((entry?.until ?? now + windowMs) - now) / 1000));
+      throw new HttpError(429, `Zu viele Versuche. Bitte nach ${seconds} Sekunden erneut versuchen.`, seconds);
     }
-    attempts.set(key, { count: (entry?.count ?? 0) + 1, until: entry?.until ?? now + windowMs });
+    const reserved = entry ?? { count: 0, until: now + windowMs };
+    reserved.count++;
+    attempts.set(key, reserved);
+    return reserved;
   };
   const credentials = (input: Record<string, unknown>, demoLogin = false) => {
     const username = parse(() => normalizeUsername(input.username));
@@ -325,7 +332,7 @@ export async function createApplication(options: Options = {}) {
         json(res, 200, { setupRequired: needsSetup(), version: "2.0.0", demoAccountsEnabled: demoAccounts.length > 0 }); return;
       }
       if (path === "/api/setup" && method === "POST") {
-        limited(req.socket.remoteAddress ?? "unknown");
+        limited(`setup:${req.socket.remoteAddress ?? "unknown"}`);
         const input = await body(req);
         if (!needsSetup()) throw new HttpError(409, "Einrichtung bereits abgeschlossen.");
         if (typeof input.token !== "string" || input.token.length > 200 ||
@@ -335,14 +342,18 @@ export async function createApplication(options: Options = {}) {
         startSession(res, await createUser(input, true)); return;
       }
       if (path === "/api/login" && method === "POST") {
-        limited(req.socket.remoteAddress ?? "unknown");
         const input = await body(req);
         const name = parse(() => normalizeUsername(input.username));
         const { username, password } = credentials(input, demoUsernames.has(name));
+        // Reserve before scrypt so concurrent requests cannot bypass the limit.
+        const key = `login:${username}`;
+        const attempt = limited(key);
         const row = db.prepare("SELECT * FROM users WHERE username = ?").get(username) as UserRow | undefined;
         const derived = (await derive(password, row?.salt ?? dummySalt, 64)) as Buffer;
         const expected = row ? Buffer.from(row.password, "hex") : dummyPassword;
         if (!timingSafeEqual(derived, expected) || !row) throw new HttpError(401, "Benutzername oder Passwort ist falsch.");
+        attempt.count--;
+        if (attempt.count === 0 && attempts.get(key) === attempt) attempts.delete(key);
         startSession(res, { id: row.id, username: row.username, admin: Boolean(row.admin) }); return;
       }
       if (path.startsWith("/api/")) {
@@ -541,6 +552,7 @@ export async function createApplication(options: Options = {}) {
       const status = error instanceof HttpError ? error.status : 500;
       if (status === 500) console.error("Serverfehler:", error);
       if (res.headersSent) { res.destroy(); return; }
+      if (error instanceof HttpError && error.retryAfter !== undefined) res.setHeader("Retry-After", error.retryAfter);
       json(res, status, { error: error instanceof HttpError ? error.message : "Interner Serverfehler. Siehe Serverkonsole." });
     }
   };

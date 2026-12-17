@@ -135,8 +135,13 @@ Nur Inhalte hochladen, fuer die eine Freigabe zur externen Speicherung besteht.
 Das private GitHub-Repository macht die Website **nicht privat**: Die
 Anmeldeseite ist oeffentlich erreichbar. Boardinhalte erfordern eine Anmeldung;
 alle angelegten Konten koennen alle Boards sehen und bearbeiten.
-Das Anmeldelimit kann hinter dem Render-Proxy mehrere Personen gemeinsam
-betreffen. Bei HTTP 429 die angezeigte Wartezeit abwarten.
+Das Anmeldelimit zaehlt nur fehlgeschlagene bzw. noch laufende Passwortpruefungen
+pro normalisiertem Benutzernamen: maximal 20 in 15 Minuten. Erfolgreiche Logins
+verbrauchen keinen Versuch; bestehende Fehlversuche bleiben erhalten.
+Andere Konten werden nicht durch eine gemeinsame Proxy-/Hochschul-IP gesperrt.
+Forwarded-IP-Header werden nicht vertraut. Bei HTTP 429 die angezeigte Restwartezeit
+abwarten; sie steht auch im `Retry-After`-Header. Die Einrichtung und Kontoanlage
+haben separate Limits. Die Limits sind pro Serverprozess und nicht persistent.
 
 ### Feste Testkonten trotz kostenloser Render-Instanz
 
@@ -253,7 +258,9 @@ Die Demo-Konfiguration legt nichts davon an.
 | PNG | **Als PNG exportieren**, ohne Auswahlrahmen oder Teilnehmerzeiger |
 | Timer | Links **Workshop-Timer** oeffnen, Minuten festlegen, Start/Pause/Zuruecksetzen |
 | Werkzeugleiste verschieben | Am gepunkteten Griff ziehen; fokussiert auch mit Pfeiltasten; Doppelklick auf den Griff setzt die Position zurueck |
-| Seitenleisten aus-/einblenden | Oben **Projekte** bzw. **Eigenschaften** |
+| Seitenleisten aus-/einblenden | Icons oben: **Projekte** bzw. **Eigenschaften** (Beschriftung beim Ueberfahren) |
+| Weitere Werkzeuge | **⋯** in der schmalen linken Zeichenleiste: Lasso, Ellipse, Punktradierer, Rahmen und Praesentationsrahmen; Tastenkuerzel funktionieren weiterhin |
+| Hilfe und Abmelden | **⋯** oben rechts |
 | Board-Suche | Links Text oder Objektart eingeben; Treffer anklicken, um ihn auszuwaehlen und anzuspringen |
 | Vorlagen | Links **Haftnotiz-Vorlagen**: Ideensammlung, Retrospektive oder Kanban in der aktuellen Ansicht einfuegen |
 | Sperren / Entsperren | Links **Auswahl und Anordnung**; gesperrte Objekte bleiben auswaehlbar und kommentierbar |
@@ -268,9 +275,13 @@ aktuellen Tab bis zum Neuladen. Das Handwerkzeug wurde durch direktes
 Verschieben mit der rechten/mittleren Maustaste oder Leertaste ersetzt.
 Notizen, Rechtecke und Ellipsen werden direkt auf dem Board bearbeitet, ohne rechtes
 Eigenschaftenfenster. Fuer andere Objekte bleibt dieses als Alternative erhalten.
-Auf kleinen Bildschirmen ist die Projektleiste anfangs ausgeblendet und ueber
-**Projekte** als ueberlagerte Leiste erreichbar. Die Werkzeugleiste ist
-horizontal scrollbar und hat groessere Touchflaechen.
+Projektleiste und Eigenschaften sind anfangs auf allen Bildschirmen ausgeblendet.
+**Projekte** oeffnet eine ueberlagerte Leiste mit Boards, Import/Export, Bildern
+und aufklappbaren Zusatzfunktionen; die Boardflaeche bleibt immer volle Breite.
+Die Kopfzeile ist am Desktop 36 Pixel hoch, bei Touch/kleinen Bildschirmen
+44 Pixel. Die vertikale Icon-Werkzeugleiste ist 42 Pixel breit (54 bei Touch),
+bei geringer Hoehe scrollbar und weiterhin verschiebbar. Zusatzmenues schliessen
+bei Auswahl, Klick ausserhalb oder Esc; Touchflaechen bleiben mindestens 44 Pixel.
 
 ### Touch, Stift und Handballenschutz
 
@@ -532,13 +543,14 @@ Build und Tests:
 .\Entwickeln.ps1 -Test
 ```
 
-Die optionale WebKit-Regressionspruefung in `tests\browser.test.mjs`
+Die optionalen WebKit-Regressionspruefungen in `tests\browser.test.mjs`
 benoetigt eine separat installierte Playwright-Version mit WebKit
 (geprueft mit Playwright 1.58.2). `UNIBOARD_PLAYWRIGHT` auf den absoluten
 Pfad zu deren `index.mjs` setzen und danach `.\Entwickeln.ps1 -Test`
-ausfuehren. Ohne diese Variable wird nur dieser Browsertest ausdruecklich
+ausfuehren. Ohne diese Variable werden nur diese Browsertests ausdruecklich
 uebersprungen. Produktions- und Render-Abhaengigkeiten bleiben unveraendert.
-Der Test prueft WebKit mit iPad-Viewport, native Einzel-Touches und
+Die Tests pruefen die kompakte Oberflaeche am Desktop und iPhone sowie
+WebKit mit iPad-Viewport, native Einzel-Touches und
 synthetische Mehrfinger-/Stiftkontakte; er ersetzt keinen Apple-Pencil-Test
 auf einem echten iPad.
 

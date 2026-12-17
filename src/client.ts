@@ -62,7 +62,7 @@ let loadQueue: Change[] | null = null, inspectorId: string | null = null, inspec
 let undoStack: HistoryEntry[] = [], redoStack: HistoryEntry[] = [], clipboard: BoardElement[] = [], pasteOffset = 0;
 let toastTimer: ReturnType<typeof setTimeout>, renderPending = false;
 let frameListSignature = "";
-let searchSignature = "", inspectorHidden = false;
+let searchSignature = "", inspectorHidden = true;
 let inlineEdit: { original: BoardElement; boardId: string; saving: boolean } | null = null;
 const inlineEditor = el<HTMLTextAreaElement>("inline-editor");
 let toolbarPosition: Point | null = null;
@@ -128,6 +128,7 @@ function signedOut() {
   authGeneration++; stream?.close(); stream = null; user = null; currentBoard = null;
   resetBoardState(); clipboard = [];
   el("auth").hidden = false; el("workspace").hidden = true;
+  for (const popover of document.querySelectorAll<HTMLElement>("[popover]:popover-open")) popover.hidePopover();
   for (const dialog of document.querySelectorAll("dialog")) dialog.close();
   el<HTMLInputElement>("password").value = "";
   el("auth-error").textContent = "";
@@ -135,6 +136,8 @@ function signedOut() {
 function connection(online: boolean) {
   el("connection").classList.toggle("offline", !online);
   el("connection-label").textContent = online ? "Live verbunden" : "Verbindung unterbrochen";
+  el("connection").setAttribute("aria-label", el("connection-label").textContent);
+  el("connection").title = el("connection-label").textContent;
 }
 async function sessionStart(account: User) {
   authGeneration++; user = account;
@@ -781,14 +784,22 @@ function positionToolbar() {
     toolbarPosition.y = Math.max(8, Math.min(toolbarPosition.y, Math.max(8, area.clientHeight - toolbar.offsetHeight - 8)));
     toolbar.style.transform = "none"; toolbar.style.left = `${toolbarPosition.x}px`; toolbar.style.top = `${toolbarPosition.y}px`;
   }
-  const left = toolbarPosition?.x ?? Math.max(8, (area.clientWidth - toolbar.offsetWidth) / 2);
+  const left = toolbarPosition?.x ?? toolbar.offsetLeft;
   const top = toolbarPosition?.y ?? toolbar.offsetTop;
   const options = el("drawing-options");
-  options.style.left = `${Math.max(8, Math.min(left, area.clientWidth - options.offsetWidth - 8))}px`;
-  const below = top + toolbar.offsetHeight + 8;
-  const optionsTop = below + options.offsetHeight <= area.clientHeight - 8 ? below : top - options.offsetHeight - 8;
-  options.style.top = `${Math.max(8, Math.min(optionsTop, area.clientHeight - options.offsetHeight - 8))}px`;
+  options.style.left = `${Math.max(8, Math.min(left + toolbar.offsetWidth + 8, area.clientWidth - options.offsetWidth - 8))}px`;
+  options.style.top = `${Math.max(8, Math.min(top, area.clientHeight - options.offsetHeight - 8))}px`;
+  positionExtraTools();
 }
+function positionExtraTools() {
+  const menu = el("extra-tools");
+  if (!menu.matches(":popover-open")) return;
+  const trigger = el("more-tools").getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(trigger.right + 8, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(trigger.top, innerHeight - menu.offsetHeight - 8))}px`;
+}
+el("extra-tools").addEventListener("toggle", positionExtraTools);
+for (const id of ["help-button", "logout"]) el(id).addEventListener("click", () => el("workspace-menu").hidePopover());
 const toolbarGrip = el<HTMLButtonElement>("toolbar-grip");
 const viewGrip = el<HTMLButtonElement>("view-grip");
 let viewDrag: { pointerId: number; x: number; y: number; left: number; top: number } | null = null;
@@ -843,17 +854,14 @@ toolbarGrip.addEventListener("keydown", (event) => {
 });
 el("toggle-sidebar").addEventListener("click", () => {
   const hidden = el("workspace").classList.toggle("sidebar-hidden");
-  el("toggle-sidebar").setAttribute("aria-pressed", String(hidden)); scheduleRender();
+  el("toggle-sidebar").setAttribute("aria-pressed", String(hidden));
+  el("toggle-sidebar").setAttribute("aria-expanded", String(!hidden)); scheduleRender();
 });
 el("toggle-inspector").addEventListener("click", () => {
   inspectorHidden = !inspectorHidden;
   el("toggle-inspector").setAttribute("aria-pressed", String(inspectorHidden)); updateInspector();
 });
 el("board-search").addEventListener("input", renderSearch);
-if (matchMedia("(max-width: 760px)").matches) {
-  el("workspace").classList.add("sidebar-hidden");
-  el("toggle-sidebar").setAttribute("aria-pressed", "true");
-}
 
 function singleSelected() { return selected.size === 1 ? elements.get([...selected][0]!) : undefined; }
 function updateInspector(force = false) {
@@ -964,6 +972,15 @@ function moveIds(ids: Set<string>) {
   return result;
 }
 function setTool(next: Tool) {
+  if (el("extra-tools").matches(":popover-open")) {
+    el("extra-tools").hidePopover();
+    el<HTMLButtonElement>("more-tools").focus();
+  }
+  const secondaryTool = document.querySelector<HTMLButtonElement>(`#extra-tools [data-tool="${next}"]`);
+  el("more-tools").classList.toggle("active", Boolean(secondaryTool));
+  el("more-tools").title = secondaryTool
+    ? `Weitere Werkzeuge · ${secondaryTool.getAttribute("aria-label")} aktiv`
+    : "Weitere Werkzeuge";
   if (gesture && next !== "stroke") { clearLineHold(gesture); delete gesture.straightLine; }
   tool = next; canvas.dataset.tool = tool;
   const erasing = tool === "eraser" || tool === "point-eraser";

@@ -294,3 +294,43 @@ button[aria-pressed="true"] { background-color: #e2eddf; }
 @media (pointer: coarse) {
   .tool, .width-controls button, .object-toolbar button { min-width: 44px; min-height: 44px; }
 }
+
+/* Compact board chrome; project actions only occupy space while open. */
+#workspace { --header-height: 36px; --tool-rail-width: 42px; }
+.topbar { height: var(--header-height); padding: 0 8px; gap: 12px; }
+.topbar .brand { font-size: 14px; gap: 6px; }
+.topbar .brand-icon { width: 24px; height: 24px; font-size: 18px; border-radius: 6px; }
+.board-heading { flex: 1; }
+.board-heading strong { max-width: 34vw; font-size: 12px; }
+.topbar-right { gap: 3px; }
+.topbar .header-tool { display: grid; place-items: center; padding: 0; width: 30px; height: 30px; min-height: 30px; font-size: 21px; }
+.topbar .avatar { width: 24px; height: 24px; font-size: 9px; }
+.connection { padding: 0 5px; }
+#connection-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sidebar, .canvas-area { top: var(--header-height); }
+.canvas-area { left: 0; }
+.sidebar { width: min(220px, 85vw); padding: 10px; z-index: 8; box-shadow: 6px 0 20px #263a341a; }
+.sidebar-title, .sidebar-bottom > small { display: none; }
+.board-list-heading { padding: 0 5px 8px; }
+#board-list { margin-bottom: 8px; }
+.board-item { padding: 8px; }
+.sidebar-action { padding: 7px 8px; }
+.sidebar-section { padding: 8px 5px; }
+.toolbar { top: 8px; left: 8px; transform: none; flex-direction: column; gap: 1px; padding: 4px; max-width: none; max-height: calc(100% - 84px); overflow-x: hidden; overflow-y: auto; }
+.toolbar .tool { width: 32px; height: 32px; font-size: 23px; }
+.toolbar .tool-divider { width: 22px; height: 1px; margin: 3px 0; }
+.drawing-options { max-width: calc(100% - var(--tool-rail-width) - 24px); }
+.toolbar .tool.active, .extra-tools .tool.active { background: var(--green); color: #fff; }
+.workspace-menu, .extra-tools { position: fixed; inset: auto; margin: 0; padding: 5px; border: 1px solid var(--border); border-radius: 9px; background: #fff; color: #263a34; box-shadow: 0 5px 24px #263a3420; }
+.workspace-menu { top: var(--header-height); right: 8px; min-width: 150px; }
+.workspace-menu button { display: block; width: 100%; text-align: left; padding: 9px 12px; }
+.extra-tools { width: 200px; max-height: calc(100dvh - 16px); overflow-y: auto; }
+.extra-tools .tool { display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 10px; font-size: 22px; }
+.extra-tools .tool span { font-size: 12px; }
+.presenting .workspace-menu, .presenting .extra-tools { display: none !important; }
+@media (max-width: 760px), (pointer: coarse) {
+  #workspace { --header-height: 44px; --tool-rail-width: 54px; }
+  .topbar .header-tool { width: 44px; height: 44px; min-height: 44px; }
+  .toolbar .tool { width: 44px; height: 44px; }
+  .workspace-menu button, .extra-tools .tool { min-height: 44px; }
+}

@@ -10,6 +10,72 @@ import { createApplication } from "../dist/server.js";
 const playwright = process.env.UNIBOARD_PLAYWRIGHT
   ? await import(pathToFileURL(process.env.UNIBOARD_PLAYWRIGHT).href) : null;
 
+test("WebKit: compact board chrome keeps primary and secondary controls reachable",
+  { skip: !playwright && "Set UNIBOARD_PLAYWRIGHT to an installed Playwright index.mjs.", timeout: 60000 }, async (t) => {
+    const dataDir = await mkdtemp(join(tmpdir(), "uniboard-chrome-"));
+    const app = await createApplication({ dataDir, setupToken: "browser-test-only" });
+    t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+    app.server.listen(0, "127.0.0.1");
+    await once(app.server, "listening");
+    const base = `http://127.0.0.1:${app.server.address().port}`;
+    const browser = await playwright.webkit.launch();
+    t.after(() => browser.close());
+    for (const mobile of [false, true]) {
+      const context = await browser.newContext(mobile
+        ? { ...playwright.devices["iPhone 13"] }
+        : { viewport: { width: 1305, height: 760 } });
+      const errors = [];
+      const page = await context.newPage();
+      page.on("pageerror", (error) => errors.push(error.message));
+      const login = await context.request.post(`${base}/api/${mobile ? "login" : "setup"}`, {
+        data: { token: "browser-test-only", username: "test-admin", password: "Test-only-password-4711!" }
+      });
+      assert.equal(login.status(), 200);
+      if (!mobile) assert.equal((await context.request.post(`${base}/api/boards`, {
+        data: { name: "Kompaktes Board" }
+      })).status(), 201);
+      await page.goto(base);
+      await page.locator("#canvas").waitFor({ state: "visible" });
+      const header = await page.locator(".topbar").boundingBox();
+      const area = await page.locator("#canvas-area").boundingBox();
+      const toolbar = await page.locator("#toolbar").boundingBox();
+      assert.equal(header.height, mobile ? 44 : 36);
+      assert.equal(area.x, 0);
+      assert.equal(area.width, page.viewportSize().width);
+      assert.ok(toolbar.width <= (mobile ? 54 : 42));
+      assert.equal(await page.locator("#project-sidebar").isVisible(), false);
+      assert.equal(await page.locator("#extra-tools").isVisible(), false);
+      for (const [name, tool] of [["Rahmen", "frame"], ["Ellipse", "ellipse"], ["Punktradierer", "point-eraser"],
+        ["Präsentationsrahmen", "presentation"], ["Polygonauswahl", "lasso"]]) {
+        await page.getByRole("button", { name: "Weitere Werkzeuge", exact: true }).click();
+        await page.getByRole("button", { name, exact: true }).click();
+        assert.equal(await page.locator(`#extra-tools [data-tool="${tool}"]`).getAttribute("aria-pressed"), "true");
+        assert.equal(await page.locator("#extra-tools").isVisible(), false);
+      }
+      await page.getByRole("button", { name: "Stift", exact: true }).click();
+      assert.equal(await page.locator("#canvas").getAttribute("data-tool"), "stroke");
+      const options = await page.locator("#drawing-options").boundingBox();
+      assert.ok(options.x >= toolbar.x + toolbar.width, "Ink options must not cover the primary tool rail");
+      await page.getByRole("button", { name: "Projekte", exact: true }).click();
+      assert.equal(await page.locator("#toggle-sidebar").getAttribute("aria-expanded"), "true");
+      assert.equal((await page.locator("#canvas-area").boundingBox()).width, area.width);
+      await page.locator("#import-button").waitFor({ state: "visible" });
+      await page.locator("summary").filter({ hasText: "Workshop-Timer" }).click();
+      assert.equal(await page.locator("#timer-start").isVisible(), true);
+      await page.getByRole("button", { name: "Projekte", exact: true }).click();
+      await page.getByRole("button", { name: "Weitere Optionen", exact: true }).click();
+      await page.locator("#help-button").click();
+      assert.equal(await page.locator("#help-dialog").isVisible(), true);
+      assert.equal(await page.locator("#workspace-menu").isVisible(), false);
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Weitere Optionen", exact: true }).click();
+      await page.locator("#logout").click();
+      await page.locator("#auth").waitFor({ state: "visible" });
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  });
+
 test("WebKit: continuous ink during delayed saves, touch transitions and recoverable failures",
   { skip: !playwright && "Set UNIBOARD_PLAYWRIGHT to an installed Playwright index.mjs.", timeout: 60000 }, async (t) => {
     const dataDir = await mkdtemp(join(tmpdir(), "uniboard-webkit-"));
